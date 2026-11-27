@@ -11,7 +11,7 @@ use ratatui::widgets::Widget;
 use crate::command::Command;
 use crate::config::Labels;
 use crate::model::{
-    CheckState, Filter, Label, PullRequest, Repository, ReviewDecision, Standing, State,
+    CheckState, Counts, Filter, Label, PullRequest, Repository, ReviewDecision, Standing, State,
 };
 use crate::ui::{Colors, Pill, ago, icon};
 
@@ -60,18 +60,26 @@ enum Progress {
     Failed(String),
 }
 
+/// One filter's pull requests: the rows GitHub has sent for it so far, how
+/// far along they are, and where its cursor and its view were left.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+struct Tab {
+    pull_requests: Vec<PullRequest>,
+    progress: Progress,
+    awaiting: bool,
+    cursor: usize,
+    top: usize,
+}
+
 /// The list of pull requests as a screen: which repository and filter it
 /// shows, the rows GitHub has sent so far, and the one under the cursor.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Listing {
     repository: Repository,
     filter: Filter,
-    pull_requests: Vec<PullRequest>,
-    progress: Progress,
-    awaiting: bool,
+    tabs: [Tab; FILTERS.len()],
+    counts: Option<Counts>,
     labels: Labels,
-    cursor: usize,
-    top: usize,
     visible: usize,
     area: Rect,
     now: Timestamp,
@@ -83,12 +91,9 @@ impl Listing {
         Self {
             repository,
             filter,
-            pull_requests: Vec::new(),
-            progress: Progress::Loading,
-            awaiting: false,
+            tabs: Default::default(),
+            counts: None,
             labels: Labels::default(),
-            cursor: 0,
-            top: 0,
             visible: 1,
             area: Rect::default(),
             now: Timestamp::UNIX_EPOCH,
@@ -96,19 +101,29 @@ impl Listing {
         }
     }
 
-    pub fn list(&mut self, pull_requests: Vec<PullRequest>) {
-        let held = self.selected().map(|pull_request| pull_request.id.clone());
-        self.pull_requests = pull_requests;
-        self.progress = Progress::Loaded;
-        self.awaiting = true;
-        self.cursor = held
-            .and_then(|id| self.pull_requests.iter().position(|listed| listed.id == id))
+    pub fn list(&mut self, filter: Filter, pull_requests: Vec<PullRequest>) {
+        let tab = &mut self.tabs[slot(filter)];
+        let held = tab.pull_requests.get(tab.cursor).map(|held| held.id.clone());
+        let before = std::mem::replace(&mut tab.pull_requests, pull_requests);
+        for listed in &mut tab.pull_requests {
+            listed.standing = listed.standing.take().or_else(|| {
+                before
+                    .iter()
+                    .find(|known| known.id == listed.id)
+                    .and_then(|known| known.standing.clone())
+            });
+        }
+        tab.progress = Progress::Loaded;
+        tab.awaiting = true;
+        tab.cursor = held
+            .and_then(|id| tab.pull_requests.iter().position(|listed| listed.id == id))
             .unwrap_or(0);
     }
 
-    pub fn stand(&mut self, id: &str, standing: Standing) {
-        if let Some(pull_request) = self.pull_requests.iter_mut().find(|listed| listed.id == id) {
-            pull_request.standing = Some(standing);
+    pub fn stand(&mut self, id: &str, standing: &Standing) {
+        let listed = self.tabs.iter_mut().flat_map(|tab| &mut tab.pull_requests);
+        for pull_request in listed.filter(|listed| listed.id == id) {
+            pull_request.standing = Some(standing.clone());
         }
     }
 
@@ -116,22 +131,50 @@ impl Listing {
         self.labels = labels;
     }
 
-    pub fn settle(&mut self) {
-        self.awaiting = false;
-    }
-
-    pub fn waiting(&self) -> bool {
-        match self.progress {
-            Progress::Loading => true,
-            Progress::Failed(_) => false,
-            Progress::Loaded => {
-                self.awaiting && self.pull_requests.iter().any(|listed| listed.standing.is_none())
+    pub fn count(&mut self, counts: Counts) {
+        self.counts = Some(counts);
+        for ((filter, _), tab) in FILTERS.iter().zip(&mut self.tabs) {
+            if counts.of(*filter) == 0 && tab.progress == Progress::Loading {
+                tab.progress = Progress::Loaded;
             }
         }
     }
 
-    pub fn fail(&mut self, reason: impl Into<String>) {
-        self.progress = Progress::Failed(reason.into());
+    pub fn holds_nothing(&self, filter: Filter) -> bool {
+        self.counts.is_some_and(|counts| counts.of(filter) == 0)
+    }
+
+    pub fn settle(&mut self, filter: Filter) {
+        self.tabs[slot(filter)].awaiting = false;
+    }
+
+    pub fn waiting(&self) -> bool {
+        let tab = self.tab();
+        match tab.progress {
+            Progress::Loading => true,
+            Progress::Failed(_) => false,
+            Progress::Loaded => {
+                tab.awaiting && tab.pull_requests.iter().any(|listed| listed.standing.is_none())
+            }
+        }
+    }
+
+    pub fn fail(&mut self, filter: Filter, reason: impl Into<String>) -> Option<String> {
+        let tab = &mut self.tabs[slot(filter)];
+        if tab.progress == Progress::Loaded {
+            return Some(reason.into());
+        }
+        tab.progress = Progress::Failed(reason.into());
+
+        None
+    }
+
+    pub const fn filter(&self) -> Filter {
+        self.filter
+    }
+
+    fn tab(&self) -> &Tab {
+        &self.tabs[slot(self.filter)]
     }
 
     pub fn at(&mut self, now: Timestamp) {
@@ -139,35 +182,45 @@ impl Listing {
     }
 
     pub fn selected(&self) -> Option<&PullRequest> {
-        self.pull_requests.get(self.cursor)
+        let tab = self.tab();
+
+        tab.pull_requests.get(tab.cursor)
     }
 
     pub fn status(&self) -> String {
-        let filter = FILTERS
-            .iter()
-            .find(|(filter, _)| *filter == self.filter)
-            .map_or("", |(_, label)| label);
-        if self.pull_requests.is_empty() {
+        let tab = self.tab();
+        let filter = FILTERS[slot(self.filter)].1;
+        if tab.pull_requests.is_empty() {
             return filter.to_owned();
         }
 
-        format!("{filter} · {}/{}", self.cursor + 1, self.pull_requests.len())
+        format!("{filter} · {}/{}", tab.cursor + 1, tab.pull_requests.len())
     }
 
     pub fn run(&mut self, command: Command) {
-        let last = self.pull_requests.len().saturating_sub(1);
-        let half = (self.visible / 2).max(1);
-        self.cursor = match command {
-            Command::Next => self.cursor + 1,
-            Command::Previous => self.cursor.saturating_sub(1),
-            Command::HalfPageDown => self.cursor + half,
-            Command::HalfPageUp => self.cursor.saturating_sub(half),
-            Command::PageDown => self.cursor + self.visible,
-            Command::PageUp => self.cursor.saturating_sub(self.visible),
+        let (visible, at) = (self.visible, slot(self.filter));
+        let tab = &mut self.tabs[at];
+        let last = tab.pull_requests.len().saturating_sub(1);
+        let half = (visible / 2).max(1);
+        let cursor = match command {
+            Command::Next => tab.cursor + 1,
+            Command::Previous => tab.cursor.saturating_sub(1),
+            Command::HalfPageDown => tab.cursor + half,
+            Command::HalfPageUp => tab.cursor.saturating_sub(half),
+            Command::PageDown => tab.cursor + visible,
+            Command::PageUp => tab.cursor.saturating_sub(visible),
             Command::Top => 0,
             Command::Bottom => last,
-        }
-        .min(last);
+            Command::NextFilter => {
+                self.filter = FILTERS[(at + 1) % FILTERS.len()].0;
+                return;
+            }
+            Command::PreviousFilter => {
+                self.filter = FILTERS[(at + FILTERS.len() - 1) % FILTERS.len()].0;
+                return;
+            }
+        };
+        tab.cursor = cursor.min(last);
     }
 
     pub fn repeated(&mut self, command: Command, count: Option<usize>) {
@@ -181,11 +234,13 @@ impl Listing {
     }
 
     fn follow(&mut self) {
-        if self.cursor < self.top {
-            self.top = self.cursor;
+        let visible = self.visible;
+        let tab = &mut self.tabs[slot(self.filter)];
+        if tab.cursor < tab.top {
+            tab.top = tab.cursor;
         }
-        if self.cursor >= self.top + self.visible {
-            self.top = self.cursor + 1 - self.visible;
+        if tab.cursor >= tab.top + visible {
+            tab.top = tab.cursor + 1 - visible;
         }
     }
 
@@ -224,10 +279,13 @@ impl Listing {
         pen.write("/", self.muted());
         pen.write(&self.repository.name, Style::new().add_modifier(Modifier::BOLD));
 
-        if self.progress == Progress::Loaded && !self.pull_requests.is_empty() {
-            let count = match self.pull_requests.len() {
-                1 => "1 pull request".to_owned(),
-                count => format!("{count} pull requests"),
+        let tab = self.tab();
+        if tab.progress == Progress::Loaded && !tab.pull_requests.is_empty() {
+            let held = self.counts.map(|counts| counts.of(self.filter));
+            let count = match (tab.pull_requests.len(), held) {
+                (listed, Some(held)) if held > listed => format!("{listed} of {held}"),
+                (1, _) => "1 pull request".to_owned(),
+                (listed, _) => format!("{listed} pull requests"),
             };
             let width = u16::try_from(count.len()).unwrap_or(u16::MAX);
             if pen.x + 2 + width <= limit {
@@ -250,15 +308,25 @@ impl Listing {
             .add_modifier(Modifier::BOLD);
         let mut pen = Pen { buffer, x: area.x + MARGIN, y: area.y + 2, limit };
         for (filter, label) in FILTERS {
+            let count =
+                self.counts.map_or_else(String::new, |counts| counts.of(filter).to_string());
             if filter == self.filter {
                 pen.write(icon::CAP_LEFT, Style::new().fg(accent));
                 pen.write(" ", chosen);
                 pen.write(label, chosen);
+                if !count.is_empty() {
+                    pen.write(" ", chosen);
+                    pen.write(&count, chosen.remove_modifier(Modifier::BOLD));
+                }
                 pen.write(" ", chosen);
                 pen.write(icon::CAP_RIGHT, Style::new().fg(accent));
             } else {
                 pen.skip(2);
                 pen.write(label, self.muted());
+                if !count.is_empty() {
+                    pen.skip(1);
+                    pen.write(&count, Self::ink(self.colors.tints.gutter));
+                }
                 pen.skip(2);
             }
         }
@@ -283,23 +351,24 @@ impl Listing {
     }
 
     fn rows(&self, area: Rect, buffer: &mut Buffer) {
-        let listed = self.pull_requests.iter().enumerate().skip(self.top);
+        let tab = self.tab();
+        let listed = tab.pull_requests.iter().enumerate().skip(tab.top);
         for ((index, pull_request), y) in listed.zip((area.y..area.bottom()).step_by(SPACING)) {
             let height = area.bottom().saturating_sub(y).min(2);
             let row = Rect { y, height, ..area };
-            self.row(pull_request, index == self.cursor, row, buffer);
+            self.row(pull_request, index == tab.cursor, row, buffer);
         }
         self.scrollbar(area, buffer);
     }
 
     fn scrollbar(&self, area: Rect, buffer: &mut Buffer) {
-        let listed = self.pull_requests.len();
+        let listed = self.tab().pull_requests.len();
         if listed <= self.visible || area.is_empty() {
             return;
         }
         let track = usize::from(area.height);
         let thumb = (track * self.visible / listed).max(1);
-        let start = (track - thumb) * self.top / (listed - self.visible);
+        let start = (track - thumb) * self.tab().top / (listed - self.visible);
         let x = area.right() - 1;
         for row in start..(start + thumb).min(track) {
             let y = area.y + u16::try_from(row).expect("a row of the track fits the screen");
@@ -424,7 +493,7 @@ impl Listing {
             pen.write(&pull_request.comments.to_string(), self.muted());
         }
         let Some(standing) = &pull_request.standing else {
-            if self.awaiting {
+            if self.tab().awaiting {
                 self.awaited(x, y, buffer);
             }
             return;
@@ -500,6 +569,10 @@ impl Listing {
     }
 }
 
+fn slot(filter: Filter) -> usize {
+    FILTERS.iter().position(|(listed, _)| *listed == filter).expect("every filter has a tab")
+}
+
 fn roomy(area: Rect) -> bool {
     area.width >= INDENT + NARROWEST_TITLE + 2 + STANDING + MARGIN
 }
@@ -539,12 +612,13 @@ impl Widget for &mut Listing {
         self.visible = ((usize::from(body.height) + 1) / SPACING).max(1);
         self.follow();
 
-        match &self.progress {
+        let tab = self.tab();
+        match &tab.progress {
             Progress::Failed(reason) => {
                 self.say(icon::TROUBLE, reason, self.colors.tints.removed_text, body, buffer);
             }
-            Progress::Loading if self.pull_requests.is_empty() => self.skeleton(body, buffer),
-            Progress::Loaded if self.pull_requests.is_empty() => {
+            Progress::Loading if tab.pull_requests.is_empty() => self.skeleton(body, buffer),
+            Progress::Loaded if tab.pull_requests.is_empty() => {
                 let words = "No pull requests here";
                 self.say(icon::NOTHING, words, self.colors.tints.muted, body, buffer);
             }

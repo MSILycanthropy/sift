@@ -9,7 +9,7 @@ use clap::Parser;
 use glean::config::Config;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
-use glean::model::{Filter, Repository, Standing};
+use glean::model::{Counts, Filter, Repository, Standing};
 use glean::ui::{Colors, Listing};
 use hints::Footer;
 use host::{Event, Session};
@@ -71,9 +71,10 @@ const FRAME: Duration = Duration::from_millis(16);
 /// Everything the loop wakes for.
 enum Message {
     Terminal(Event),
-    Listed(glean::github::Result<Page>),
+    Listed(Filter, glean::github::Result<Page>),
     Stood(glean::github::Result<Vec<(String, Standing)>>),
-    Settled,
+    Settled(Filter),
+    Counted(glean::github::Result<Counts>),
 }
 
 impl From<Event> for Message {
@@ -107,7 +108,9 @@ fn list(arguments: Arguments) -> Result<()> {
         Scheme::TokyoNight => Colors::default(),
     };
     let tints = colors.tints;
-    load(client, repository.clone(), filter, sender);
+    let loader = Loader { client, repository: repository.clone(), sender };
+    loader.count();
+    loader.load(filter);
     let mut listing = Listing::new(repository, filter, colors);
     listing.label(config.labels.unwrap_or_default());
     let mut screen = Screen {
@@ -139,47 +142,81 @@ fn list(arguments: Arguments) -> Result<()> {
         };
         match message {
             Message::Terminal(Event::Key(key)) => {
+                let shown = screen.listing.filter();
                 if screen.key(key) == Some(Action::Quit) {
                     return Ok(());
+                }
+                let filter = screen.listing.filter();
+                if filter != shown && !screen.listing.holds_nothing(filter) {
+                    loader.load(filter);
                 }
             }
             Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse),
             Message::Terminal(Event::Resize | Event::Paste(_)) => {}
-            Message::Listed(Ok(page)) => screen.listing.list(page.pull_requests),
-            Message::Listed(Err(error)) => screen.listing.fail(error.to_string()),
-            Message::Stood(Ok(standings)) => {
-                for (id, standing) in standings {
-                    screen.listing.stand(&id, standing);
+            Message::Listed(filter, Ok(page)) => screen.listing.list(filter, page.pull_requests),
+            Message::Listed(filter, Err(error)) => {
+                if let Some(reason) = screen.listing.fail(filter, error.to_string()) {
+                    screen.notice = Some(reason);
                 }
             }
-            Message::Stood(Err(error)) => screen.notice = Some(error.to_string()),
-            Message::Settled => screen.listing.settle(),
+            Message::Stood(Ok(standings)) => {
+                for (id, standing) in standings {
+                    screen.listing.stand(&id, &standing);
+                }
+            }
+            Message::Stood(Err(error)) | Message::Counted(Err(error)) => {
+                screen.notice = Some(error.to_string());
+            }
+            Message::Settled(filter) => screen.listing.settle(filter),
+            Message::Counted(Ok(counts)) => screen.listing.count(counts),
         }
         session.draw(|frame| screen.draw(frame))?;
     }
 }
 
-fn load(client: Client, repository: Repository, filter: Filter, sender: Sender<Message>) {
-    thread::Builder::new()
-        .name("list".to_owned())
-        .spawn(move || {
-            let listed = client.pull_requests(&repository, filter, None);
-            let ids: Vec<String> = listed
-                .iter()
-                .flat_map(|page| &page.pull_requests)
-                .map(|pull_request| pull_request.id.clone())
-                .collect();
-            if sender.send(Message::Listed(listed)).is_err() {
-                return;
-            }
-            for answer in client.standings(&ids) {
-                if sender.send(Message::Stood(answer)).is_err() {
+/// What it takes to ask GitHub for something off the thread that draws, and
+/// hand the answer to the loop.
+#[derive(Clone)]
+struct Loader {
+    client: Client,
+    repository: Repository,
+    sender: Sender<Message>,
+}
+
+impl Loader {
+    fn load(&self, filter: Filter) {
+        let Self { client, repository, sender } = self.clone();
+        thread::Builder::new()
+            .name("list".to_owned())
+            .spawn(move || {
+                let listed = client.pull_requests(&repository, filter, None);
+                let ids: Vec<String> = listed
+                    .iter()
+                    .flat_map(|page| &page.pull_requests)
+                    .map(|pull_request| pull_request.id.clone())
+                    .collect();
+                if sender.send(Message::Listed(filter, listed)).is_err() {
                     return;
                 }
-            }
-            let _ = sender.send(Message::Settled);
-        })
-        .expect("the list thread cannot fail to start");
+                for answer in client.standings(&ids) {
+                    if sender.send(Message::Stood(answer)).is_err() {
+                        return;
+                    }
+                }
+                let _ = sender.send(Message::Settled(filter));
+            })
+            .expect("the list thread cannot fail to start");
+    }
+
+    fn count(&self) {
+        let Self { client, repository, sender } = self.clone();
+        thread::Builder::new()
+            .name("count".to_owned())
+            .spawn(move || {
+                let _ = sender.send(Message::Counted(client.counts(&repository)));
+            })
+            .expect("the count thread cannot fail to start");
+    }
 }
 
 /// Everything on screen: the list, the palette over it, the footer under it,

@@ -3,8 +3,8 @@
 use glean::command::Command;
 use glean::config::Labels;
 use glean::model::{
-    Branch, CheckState, Filter, Label, Mergeability, PullRequest, Repository, ReviewDecision,
-    Standing, State,
+    Branch, CheckState, Counts, Filter, Label, Mergeability, PullRequest, Repository,
+    ReviewDecision, Standing, State,
 };
 use glean::ui::{Colors, Listing};
 use hue::Rgb;
@@ -83,7 +83,7 @@ fn listing() -> Listing {
 
 fn listed() -> Listing {
     let mut listing = listing();
-    listing.list(fixtures());
+    listing.list(Filter::Open, fixtures());
 
     listing
 }
@@ -119,7 +119,10 @@ fn each_pull_request_takes_two_lines_with_its_standing_at_the_right() {
 #[test]
 fn a_row_whose_standing_is_on_its_way_holds_its_place_with_bars() {
     let mut listing = listing();
-    listing.list(fixtures().into_iter().map(|row| PullRequest { standing: None, ..row }).collect());
+    listing.list(
+        Filter::Open,
+        fixtures().into_iter().map(|row| PullRequest { standing: None, ..row }).collect(),
+    );
 
     insta::assert_snapshot!(screen(&mut listing, 100, 12));
 }
@@ -127,8 +130,11 @@ fn a_row_whose_standing_is_on_its_way_holds_its_place_with_bars() {
 #[test]
 fn once_standings_have_stopped_coming_the_bars_go() {
     let mut listing = listing();
-    listing.list(fixtures().into_iter().map(|row| PullRequest { standing: None, ..row }).collect());
-    listing.settle();
+    listing.list(
+        Filter::Open,
+        fixtures().into_iter().map(|row| PullRequest { standing: None, ..row }).collect(),
+    );
+    listing.settle(Filter::Open);
 
     insta::assert_snapshot!(screen(&mut listing, 100, 12));
 }
@@ -136,7 +142,7 @@ fn once_standings_have_stopped_coming_the_bars_go() {
 #[test]
 fn a_glow_sweeps_across_the_bars_and_comes_round_again() {
     let mut listing = listing();
-    listing.list(vec![opened(7, "Still on its way", "alice", 1)]);
+    listing.list(Filter::Open, vec![opened(7, "Still on its way", "alice", 1)]);
     let mut shades = |after: i64| {
         listing.at(now() + SignedDuration::from_millis(after));
         let buffer = buffer(&mut listing, 100, 8);
@@ -153,17 +159,17 @@ fn a_list_is_waiting_until_its_rows_and_every_standing_have_come() {
     let mut listing = listing();
     assert!(listing.waiting());
 
-    listing.list(vec![opened(7, "Still on its way", "alice", 1)]);
+    listing.list(Filter::Open, vec![opened(7, "Still on its way", "alice", 1)]);
     assert!(listing.waiting());
 
-    listing.stand("PR_7", standing(ReviewDecision::Approved, CheckState::Passed, 1, 1));
+    listing.stand("PR_7", &standing(ReviewDecision::Approved, CheckState::Passed, 1, 1));
     assert!(!listing.waiting());
 }
 
 #[test]
 fn a_standing_that_arrives_later_fills_in_its_own_row() {
     let mut listing = listed();
-    listing.stand("PR_38", standing(ReviewDecision::Approved, CheckState::Pending, 57, 12));
+    listing.stand("PR_38", &standing(ReviewDecision::Approved, CheckState::Pending, 57, 12));
 
     insta::assert_snapshot!(screen(&mut listing, 100, 12));
 }
@@ -173,7 +179,7 @@ fn labels_are_dots_after_the_title_and_named_only_under_the_cursor() {
     let mut listing = listing();
     let mut rows = fixtures();
     rows[1].labels = rows[0].labels.clone();
-    listing.list(rows);
+    listing.list(Filter::Open, rows);
 
     insta::assert_snapshot!(screen(&mut listing, 100, 12));
 }
@@ -184,11 +190,14 @@ fn labelled(names: &[&str]) -> Listing {
         .map(|name| Label { name: (*name).to_owned(), color: Rgb::new(0x1d, 0x76, 0xdb) })
         .collect();
     let mut listing = listing();
-    listing.list(vec![
-        PullRequest { labels, ..opened(7, "Plenty of labels", "alice", 1) },
-        opened(6, "None at all", "bob", 2),
-    ]);
-    listing.settle();
+    listing.list(
+        Filter::Open,
+        vec![
+            PullRequest { labels, ..opened(7, "Plenty of labels", "alice", 1) },
+            opened(6, "None at all", "bob", 2),
+        ],
+    );
+    listing.settle(Filter::Open);
 
     listing
 }
@@ -241,12 +250,15 @@ fn a_terminal_too_narrow_for_the_standing_gives_the_whole_row_to_the_title() {
 #[test]
 fn a_title_too_long_for_its_room_is_cut_with_an_ellipsis() {
     let mut listing = listing();
-    listing.list(vec![opened(
-        7,
-        "A title that goes on for a good deal longer than any row of the list has room for",
-        "alice",
-        1,
-    )]);
+    listing.list(
+        Filter::Open,
+        vec![opened(
+            7,
+            "A title that goes on for a good deal longer than any row of the list has room for",
+            "alice",
+            1,
+        )],
+    );
 
     insta::assert_snapshot!(screen(&mut listing, 80, 8));
 }
@@ -259,7 +271,7 @@ fn a_list_still_on_its_way_holds_its_rows_places_with_bars() {
 #[test]
 fn a_filter_nothing_matches_says_so() {
     let mut listing = listing();
-    listing.list(Vec::new());
+    listing.list(Filter::Open, Vec::new());
 
     insta::assert_snapshot!(screen(&mut listing, 60, 7));
 }
@@ -267,7 +279,8 @@ fn a_filter_nothing_matches_says_so() {
 #[test]
 fn a_list_that_failed_to_load_shows_the_reason() {
     let mut listing = listing();
-    listing.fail("GitHub refused the token: run `gh auth login` again");
+    let kept = listing.fail(Filter::Open, "GitHub refused the token: run `gh auth login` again");
+    assert_eq!(kept, None);
 
     insta::assert_snapshot!(screen(&mut listing, 60, 7));
 }
@@ -338,10 +351,127 @@ fn a_reloaded_list_keeps_the_cursor_on_the_pull_request_it_was_on() {
     listing.repeated(Command::Next, Some(2));
     let mut reloaded = fixtures();
     reloaded.insert(0, opened(50, "Something new", "erin", 0));
-    listing.list(reloaded);
+    listing.list(Filter::Open, reloaded);
 
     assert_eq!(numbers(&listing), Some(38));
     assert_eq!(listing.status(), "Open · 4/5");
+}
+
+fn counts() -> Counts {
+    Counts { open: 4, mine: 1, review_requested: 0, drafts: 1, closed: 137 }
+}
+
+#[test]
+fn each_tab_carries_how_many_pull_requests_it_holds() {
+    let mut listing = listed();
+    listing.count(counts());
+
+    insta::assert_snapshot!(screen(&mut listing, 100, 8));
+}
+
+#[test]
+fn a_filter_holding_more_than_are_listed_says_how_many_of_them_are() {
+    let mut listing = listed();
+    listing.count(Counts { open: 60, ..counts() });
+
+    insta::assert_snapshot!(screen(&mut listing, 100, 4));
+}
+
+#[test]
+fn the_next_filter_moves_the_pill_along_and_wraps_at_either_end() {
+    let mut listing = listed();
+    listing.run(Command::NextFilter);
+    assert_eq!(listing.filter(), Filter::Mine);
+
+    listing.run(Command::PreviousFilter);
+    listing.run(Command::PreviousFilter);
+    assert_eq!(listing.filter(), Filter::Closed);
+
+    listing.run(Command::NextFilter);
+    assert_eq!(listing.filter(), Filter::Open);
+}
+
+#[test]
+fn a_filter_not_yet_answered_holds_its_rows_places_with_bars() {
+    let mut listing = listed();
+    listing.run(Command::NextFilter);
+
+    assert!(listing.waiting());
+    insta::assert_snapshot!(screen(&mut listing, 100, 10));
+}
+
+#[test]
+fn a_filter_counted_as_holding_nothing_says_so_without_being_asked_for() {
+    let mut listing = listed();
+    listing.count(counts());
+    listing.repeated(Command::NextFilter, Some(2));
+
+    assert!(listing.holds_nothing(Filter::ReviewRequested));
+    assert!(!listing.holds_nothing(Filter::Mine));
+    assert!(!listing.waiting());
+    insta::assert_snapshot!(screen(&mut listing, 100, 9));
+}
+
+#[test]
+fn until_the_counts_arrive_no_filter_is_taken_to_hold_nothing() {
+    assert!(!listed().holds_nothing(Filter::ReviewRequested));
+}
+
+#[test]
+fn each_filter_keeps_its_own_rows_and_its_own_cursor() {
+    let mut listing = listed();
+    listing.run(Command::Bottom);
+    listing.run(Command::NextFilter);
+    listing.list(Filter::Mine, vec![opened(9, "Only mine", "me", 1)]);
+    assert_eq!(numbers(&listing), Some(9));
+    assert_eq!(listing.status(), "Mine · 1/1");
+
+    listing.run(Command::PreviousFilter);
+    assert_eq!(numbers(&listing), Some(35));
+}
+
+#[test]
+fn an_answer_for_a_filter_no_longer_on_screen_lands_in_its_own_rows() {
+    let mut listing = listing();
+    listing.run(Command::NextFilter);
+    listing.list(Filter::Open, fixtures());
+    assert_eq!(numbers(&listing), None);
+
+    listing.run(Command::PreviousFilter);
+    assert_eq!(numbers(&listing), Some(42));
+}
+
+#[test]
+fn a_filter_listed_again_keeps_the_standing_it_knew_until_the_new_one_lands() {
+    let mut listing = listed();
+    listing.list(
+        Filter::Open,
+        fixtures().into_iter().map(|row| PullRequest { standing: None, ..row }).collect(),
+    );
+
+    let known = listing.selected().and_then(|selected| selected.standing.clone());
+    assert_eq!(known, fixtures()[0].standing);
+}
+
+#[test]
+fn a_standing_reaches_its_pull_request_in_every_filter_that_lists_it() {
+    let mut listing = listing();
+    listing.list(Filter::Open, vec![opened(7, "In both", "me", 1)]);
+    listing.list(Filter::Mine, vec![opened(7, "In both", "me", 1)]);
+    listing.stand("PR_7", &standing(ReviewDecision::Approved, CheckState::Passed, 1, 1));
+    assert!(!listing.waiting());
+
+    listing.run(Command::NextFilter);
+    assert!(!listing.waiting());
+}
+
+#[test]
+fn a_refresh_that_fails_keeps_the_rows_and_hands_the_reason_back() {
+    let mut listing = listed();
+    let kept = listing.fail(Filter::Open, "GitHub answered 502");
+
+    assert_eq!(kept.as_deref(), Some("GitHub answered 502"));
+    assert_eq!(numbers(&listing), Some(42));
 }
 
 #[test]

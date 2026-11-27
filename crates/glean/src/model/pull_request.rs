@@ -64,6 +64,28 @@ pub enum Filter {
     Closed,
 }
 
+/// How many pull requests each filter holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Counts {
+    pub open: usize,
+    pub mine: usize,
+    pub review_requested: usize,
+    pub drafts: usize,
+    pub closed: usize,
+}
+
+impl Counts {
+    pub const fn of(&self, filter: Filter) -> usize {
+        match filter {
+            Filter::Open => self.open,
+            Filter::Mine => self.mine,
+            Filter::ReviewRequested => self.review_requested,
+            Filter::Drafts => self.drafts,
+            Filter::Closed => self.closed,
+        }
+    }
+}
+
 /// A branch, and the commit it pointed at when it was read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Branch {

@@ -1,0 +1,9 @@
+{
+  "data": {
+    "open": { "issueCount": 20 },
+    "mine": { "issueCount": 3 },
+    "reviewRequested": { "issueCount": 1 },
+    "drafts": { "issueCount": 4 },
+    "closed": { "issueCount": 137 }
+  }
+}

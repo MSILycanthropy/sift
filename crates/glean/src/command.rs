@@ -12,6 +12,8 @@ pub enum Command {
     PageUp,
     Top,
     Bottom,
+    NextFilter,
+    PreviousFilter,
 }
 
 pub const LIST: &str = "List";
@@ -29,6 +31,8 @@ pub fn keymap() -> Keymap<Command> {
             "list-page-up" => C::PageUp, "Up a page", ["PgUp"];
             "first-pull-request" => C::Top, "First pull request", ["gg", "Home"];
             "last-pull-request" => C::Bottom, "Last pull request", ["G", "End"];
+            "next-filter" => C::NextFilter, "Next filter", ["Tab"], hint: "filter";
+            "previous-filter" => C::PreviousFilter, "Previous filter", ["S-Tab"];
         }
     }
     .expect("the list's own keys are spelt right and do not clash")

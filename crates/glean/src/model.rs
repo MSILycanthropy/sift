@@ -12,7 +12,7 @@ pub use conversation::{
     Activity, Change, ChangeKind, Comment, Commit, Placement, Review, ReviewState, Thread,
 };
 pub use pull_request::{
-    Branch, Details, Filter, Label, MergeMethod, Mergeability, PullRequest, ReviewDecision,
+    Branch, Counts, Details, Filter, Label, MergeMethod, Mergeability, PullRequest, ReviewDecision,
     Standing, State, Verdict,
 };
 pub use repository::Repository;

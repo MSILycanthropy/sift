@@ -3,8 +3,8 @@
 A terminal client for GitHub pull requests. Run it inside a repository to see
 its pull requests, and open one to review it in [Sift](../sift).
 
-Early days: `glean` opens the list of pull requests, and you can move through
-it. Opening one in Sift is next.
+Early days: `glean` opens the list of pull requests, `Tab` moves between its
+filters, and each filter shows how many it holds. Opening one in Sift is next.
 
 ## Usage
 

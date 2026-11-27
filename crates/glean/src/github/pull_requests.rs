@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::github::{Client, Result, colour, moment, printable};
+use crate::github::{Client, Result, colour, moment, printable, search};
 use crate::model::{Branch, Filter, Label, PullRequest, Repository, State};
 
 const QUERY: &str = include_str!("pull_requests.graphql");
@@ -114,18 +114,10 @@ fn variables<'cursor>(
     filter: Filter,
     after: Option<&'cursor Cursor>,
 ) -> Variables<'cursor> {
-    let qualifiers = match filter {
-        Filter::Open => "is:open",
-        Filter::Mine => "is:open author:@me",
-        Filter::ReviewRequested => "is:open review-requested:@me",
-        Filter::Drafts => "is:open draft:true",
-        Filter::Closed => "is:closed",
-    };
-
     Variables {
         owner: repository.owner.clone(),
         name: repository.name.clone(),
-        search: format!("repo:{repository} is:pr {qualifiers} sort:updated-desc"),
+        search: format!("{} sort:updated-desc", search(repository, filter)),
         first: PAGE,
         after: after.map(|cursor| cursor.0.as_str()),
     }

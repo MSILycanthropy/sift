@@ -1,6 +1,7 @@
 //! GitHub, reached over its GraphQL API, and turned into the model.
 
 mod client;
+mod counts;
 mod pull_requests;
 mod standings;
 
@@ -9,6 +10,8 @@ pub use pull_requests::{Cursor, Page};
 
 use hue::Rgb;
 use jiff::Timestamp;
+
+use crate::model::{Filter, Repository};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -39,6 +42,18 @@ impl From<ureq::Error> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+fn search(repository: &Repository, filter: Filter) -> String {
+    let qualifiers = match filter {
+        Filter::Open => "is:open",
+        Filter::Mine => "is:open author:@me",
+        Filter::ReviewRequested => "is:open review-requested:@me",
+        Filter::Drafts => "is:open draft:true",
+        Filter::Closed => "is:closed",
+    };
+
+    format!("repo:{repository} is:pr {qualifiers}")
+}
 
 fn moment(text: &str) -> Result<Timestamp> {
     text.parse().map_err(|_| Error::Timestamp(text.to_owned()))

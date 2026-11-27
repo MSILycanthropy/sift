@@ -17,7 +17,8 @@ pub enum Action {
 pub const SECTIONS: [&str; 2] = ["General", LIST];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 4] = ["next-pull-request", "previous-pull-request", "palette", "quit"];
+pub const HINTED: [&str; 5] =
+    ["next-pull-request", "previous-pull-request", "next-filter", "palette", "quit"];
 
 pub fn keymap() -> Result<Keymap<Action>> {
     use Action as A;

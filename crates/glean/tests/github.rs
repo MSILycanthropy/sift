@@ -5,11 +5,12 @@ use std::net::TcpListener;
 use std::thread::{self, JoinHandle};
 
 use glean::github::{Client, Error, Result};
-use glean::model::{Filter, PullRequest, Repository, Standing};
+use glean::model::{Counts, Filter, PullRequest, Repository, Standing};
 use jiff::Timestamp;
 
 const LISTED: &str = include_str!("fixtures/pull_requests.json");
 const STANDINGS: &str = include_str!("fixtures/standings.json");
+const COUNTS: &str = include_str!("fixtures/counts.json");
 
 /// What a fake GitHub saw of one request it answered.
 struct Asked {
@@ -343,6 +344,18 @@ fn a_group_that_fails_sends_its_error_in_place_of_its_standings() {
     let (client, _server) = answering(401, r#"{"message":"Bad credentials"}"#);
     let answers: Vec<_> = client.standings(&owned(&["PR_sift12"])).into_iter().collect();
     assert!(matches!(answers.as_slice(), [Err(Error::Unauthorized)]));
+}
+
+#[test]
+fn every_filters_count_is_asked_for_in_one_request() {
+    let (client, server) = answering(200, COUNTS);
+    let counts = client.counts(&sift()).expect("the counts read");
+    let asked = server.join().expect("the server answers").remove(0);
+
+    assert_eq!(counts, Counts { open: 20, mine: 3, review_requested: 1, drafts: 4, closed: 137 });
+    insta::assert_snapshot!(
+        serde_json::to_string_pretty(&asked.body["variables"]).expect("the variables are JSON")
+    );
 }
 
 #[test]
