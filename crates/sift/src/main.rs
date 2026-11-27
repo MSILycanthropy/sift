@@ -21,7 +21,7 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::text::Line;
-use settings::{Change, Page, Values};
+use settings::{Change, Page, Tab, Values};
 use sift::config::{Config, File};
 use sift::diff::{FileDiff, Source};
 use sift::frame::{self, Action, Target};
@@ -179,6 +179,11 @@ fn view(arguments: &Arguments) -> Result<()> {
                 Asked::Action(Action::Settings) => {
                     settings = Some(Settings::open(arguments, &screen, session.palette())?);
                 }
+                Asked::Action(Action::Keys) => {
+                    let mut open = Settings::open(arguments, &screen, session.palette())?;
+                    open.page.show(Tab::Keys);
+                    settings = Some(open);
+                }
                 Asked::Action(Action::Reload) => {
                     reload(&mut screen, &subject, &mut shown)?;
                     screen.notice = Some("reloaded".to_owned());
@@ -283,7 +288,11 @@ impl Screen {
             Action::FindFile => {
                 self.palette.open("file", frame::files(self.review.paths(), &self.files));
             }
-            action @ (Action::Quit | Action::Reload | Action::Settings | Action::Edit) => {
+            action @ (Action::Quit
+            | Action::Reload
+            | Action::Settings
+            | Action::Keys
+            | Action::Edit) => {
                 return Ok(Asked::Action(action));
             }
         }

@@ -14,6 +14,7 @@ pub enum Action {
     Diff(Command),
     Palette,
     Settings,
+    Keys,
     Reload,
     Quit,
     FindFile,
@@ -64,6 +65,7 @@ pub fn keymap() -> Result<Keymap<Action>> {
         "General" {
             "palette" => A::Palette, "Command palette", [":", "C-t"];
             "settings" => A::Settings, "Settings and keys", ["C-,"], hint: "keys", pinned: true;
+            "keys" => A::Keys, "Keys", [];
             "reload" => A::Reload, "Reload from git", ["r", "F5"];
             "quit" => A::Quit, "Quit", ["q", "ZZ", "ZQ", "C-c"], hint: "quit", pinned: true;
             "back" => A::Quit, "Quit, once nothing is selected or open", ["Esc"];

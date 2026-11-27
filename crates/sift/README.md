@@ -84,7 +84,7 @@ that run. So `sift --layout side-by-side` undoes `layout = "unified"`, and
 the line it's on.
 
 `:settings` (or `C-,`, where the terminal sends it) opens a page with every
-setting and every key. A change there is written to `config.toml` straight away,
+setting and every key, and `:keys` opens it on the keys. A change there is written to `config.toml` straight away,
 keeping your comments, and the diff takes it at once. A setting a flag set for
 this run is marked, since the flag still wins over the file.
 
@@ -102,7 +102,7 @@ and so are `S-Tab` and `shift-Tab`. `]c` is `]` then `c`, and `"C-x C-s"` is
 two keys in a row. These are the names:
 
 ```
-palette  settings  reload  quit  back
+palette  settings  keys  reload  quit  back
 next-file  previous-file  find-file  toggle-file-list  edit  copy
 copy-selection  copy-path  copy-location  toggle-viewed  next-unviewed
 previous-unviewed  close-file

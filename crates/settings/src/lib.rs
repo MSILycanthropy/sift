@@ -3,7 +3,7 @@
 mod page;
 mod value;
 
-pub use page::Page;
+pub use page::{Page, Tab};
 
 use config::Field;
 use keys::Rebindings;

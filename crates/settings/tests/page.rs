@@ -355,3 +355,11 @@ fn the_wheel_moves_down_the_rows() {
         Some(setting(&["diff", "wrap"], Some(Value::Boolean(false))))
     );
 }
+
+#[test]
+fn a_program_can_open_the_page_on_the_keys() {
+    let mut page = page();
+    page.show(settings::Tab::Keys);
+
+    assert!(screen(&mut page).contains("Comment on this line"));
+}

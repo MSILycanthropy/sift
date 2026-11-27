@@ -24,7 +24,6 @@ impl<C: Clone> Widget for &mut Page<C> {
         let width = usize::from(area.width - 2);
 
         self.draw_tabs(buffer, area);
-        rule(buffer, left, area.y + 1, width, ink(self.styles.muted));
 
         let list = Rect::new(area.x, area.y + 2, area.width, area.height - 5);
         self.list = list;

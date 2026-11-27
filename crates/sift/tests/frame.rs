@@ -184,3 +184,14 @@ fn the_status_names_the_branch_what_is_compared_and_the_review() {
     );
     assert_eq!(frame::status(None, "", "1 file"), format!("{} detached · 1 file", Icon::BRANCH));
 }
+
+#[test]
+fn typing_keys_in_the_palette_finds_the_keys_before_the_settings() {
+    let mut palette = picker::Picker::default();
+    palette.open("command", frame::commands(&keymap(), &[]));
+    for character in "keys".chars() {
+        palette.key(character.to_string().parse().expect("a character is a key"));
+    }
+
+    assert_eq!(palette.selected().map(|entry| &entry.target), Some(&Target::Action(Action::Keys)));
+}

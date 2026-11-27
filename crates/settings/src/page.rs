@@ -30,8 +30,9 @@ enum Action {
     Close,
 }
 
+/// Which half of the page is showing: the settings, or the keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-enum Tab {
+pub enum Tab {
     #[default]
     Settings,
     Keys,
@@ -175,7 +176,7 @@ impl<C: Clone> Page<C> {
         }
     }
 
-    fn show(&mut self, tab: Tab) {
+    pub fn show(&mut self, tab: Tab) {
         if self.tab != tab {
             self.tab = tab;
             self.top = 0;
