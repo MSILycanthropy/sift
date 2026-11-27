@@ -6,12 +6,14 @@ use std::thread;
 use std::time::Duration;
 
 use clap::Parser;
+use glean::checkout::{Changes, Checkout};
 use glean::config::Config;
+use glean::diff;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
-use glean::model::{Counts, Filter, Repository, Standing};
+use glean::model::{Counts, Filter, PullRequest, Repository, Standing};
 use glean::requests::{Request, Requests};
-use glean::ui::{Colors, Listing};
+use glean::ui::{Asked, Colors, Listing, Reviewing};
 use hints::Footer;
 use host::{Event, Session};
 use jiff::Timestamp;
@@ -21,7 +23,10 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::text::Line;
-use sift::theme::{Scheme, Tints};
+use sift::git::Comparison;
+use sift::syntax::Syntax;
+use sift::theme::{Scheme, Theme, Tints};
+use sift::ui::Presentation;
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -34,7 +39,9 @@ enum Error {
     #[error(transparent)]
     Keys(#[from] keys::Error),
     #[error(transparent)]
-    Diff(#[from] sift::frame::Error),
+    Review(#[from] sift::ui::Error),
+    #[error(transparent)]
+    Syntax(#[from] sift::syntax::Error),
     #[error(transparent)]
     Host(#[from] host::Error),
     #[error(transparent)]
@@ -76,6 +83,7 @@ enum Message {
     Stood(glean::github::Result<Vec<(String, Standing)>>),
     Settled(Filter),
     Counted(glean::github::Result<Counts>),
+    Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Tick,
 }
 
@@ -89,12 +97,14 @@ fn list(arguments: Arguments) -> Result<()> {
     let config = config(&arguments)?;
     let base = frame::keymap()?;
     let keymap = frame::rebound(&base, &config.keys)?;
-    let diff = sift::frame::keymap()?;
-    config.keys.unknown(keymap.names().chain(diff.names()))?;
+    let reviewing = diff::keymap()?.rebound(&config.keys)?;
+    config.keys.unknown(keymap.names().chain(reviewing.names()))?;
+    let directory = std::env::current_dir()?;
     let repository = match arguments.repository {
         Some(repository) => repository,
-        None => Repository::of(&std::env::current_dir()?)?,
+        None => Repository::of(&directory)?,
     };
+    let checkout = Checkout::of(&directory, &repository).map_err(|error| error.to_string());
     let client = Client::signed_in()?;
     let filter = config.filter.unwrap_or_default().into();
     let scheme = config.diff.theme.unwrap_or_default();
@@ -110,6 +120,13 @@ fn list(arguments: Arguments) -> Result<()> {
         Scheme::TokyoNight => Colors::default(),
     };
     let tints = colors.tints;
+    let mut theme = match scheme {
+        Scheme::Terminal => Theme::from_palette(session.palette()),
+        Scheme::TokyoNight => Theme::default(),
+    };
+    if let Some(name) = config.diff.syntax_theme.as_deref().filter(|name| !name.is_empty()) {
+        theme.syntax = Syntax::named(name)?;
+    }
     if let Some(interval) = config.refreshes() {
         tick(sender.clone(), interval);
     }
@@ -127,11 +144,16 @@ fn list(arguments: Arguments) -> Result<()> {
         notice: None,
         reloading: false,
         tints,
+        checkout,
+        opening: None,
+        reviewing: None,
+        comparison: None,
+        diff: Diff { keymap: reviewing, presentation: config.diff.presentation(), theme },
     };
 
     session.draw(|frame| screen.draw(frame))?;
     loop {
-        let message = if screen.listing.waiting() {
+        let message = if screen.reviewing.is_none() && screen.listing.waiting() {
             match messages.recv_timeout(FRAME) {
                 Ok(message) => Some(message),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -147,22 +169,37 @@ fn list(arguments: Arguments) -> Result<()> {
             session.draw(|frame| screen.draw(frame))?;
             continue;
         };
-        if handle(message, &mut screen, &mut loader) {
+        if handle(message, &mut screen, &mut loader, &mut session)? {
             return Ok(());
         }
         session.draw(|frame| screen.draw(frame))?;
     }
 }
 
-fn handle(message: Message, screen: &mut Screen, loader: &mut Loader) -> bool {
+fn handle(
+    message: Message,
+    screen: &mut Screen,
+    loader: &mut Loader,
+    session: &mut Session,
+) -> Result<bool> {
     match message {
+        Message::Terminal(Event::Key(key)) if screen.reviewing.is_some() => {
+            return screen.review(key, session);
+        }
+        Message::Terminal(Event::Mouse(mouse)) if screen.reviewing.is_some() => {
+            if let Some(reviewing) = &mut screen.reviewing {
+                reviewing.mouse(mouse)?;
+            }
+        }
+        Message::Opened(pull_request, opened) => screen.opened(*pull_request, opened)?,
         Message::Terminal(Event::Key(key)) => {
             let shown = screen.listing.filter();
             let asked = screen.key(key);
             let filter = screen.listing.filter();
             let listed = screen.listing.listed(filter);
             match asked {
-                Some(Action::Quit) => return true,
+                Some(Action::Quit) => return Ok(true),
+                Some(Action::Open) => screen.open(loader),
                 Some(Action::Reload) => {
                     loader.reload(filter, listed);
                     loader.count();
@@ -221,7 +258,7 @@ fn handle(message: Message, screen: &mut Screen, loader: &mut Loader) -> bool {
         loader.more(screen.listing.filter());
     }
 
-    false
+    Ok(false)
 }
 
 /// What it takes to ask GitHub for something off the thread that draws and
@@ -285,6 +322,23 @@ impl Loader {
             .expect("the list thread cannot fail to start");
     }
 
+    fn open(&self, pull_request: PullRequest, checkout: Checkout) {
+        let (client, repository, sender) =
+            (self.client.clone(), self.repository.clone(), self.sender.clone());
+        thread::Builder::new()
+            .name("open".to_owned())
+            .spawn(move || {
+                let opened = client
+                    .fetch(checkout.root(), &repository, &pull_request)
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| {
+                        checkout.changes(&pull_request).map_err(|error| error.to_string())
+                    });
+                let _ = sender.send(Message::Opened(Box::new(pull_request), opened));
+            })
+            .expect("the open thread cannot fail to start");
+    }
+
     fn count(&self) {
         let (client, repository, sender) =
             (self.client.clone(), self.repository.clone(), self.sender.clone());
@@ -311,8 +365,16 @@ fn tick(sender: Sender<Message>, interval: Duration) {
         .expect("the refresh thread cannot fail to start");
 }
 
+/// What every diff Glean opens is drawn with.
+struct Diff {
+    keymap: Keymap<diff::Action>,
+    presentation: Presentation,
+    theme: Theme,
+}
+
 /// Everything on screen: the list, the palette over it, the footer under it,
-/// and the keys that reach them.
+/// and the keys that reach them, and over all of that the diff of a pull
+/// request while one is open.
 struct Screen {
     listing: Listing,
     palette: Picker<Action>,
@@ -321,6 +383,11 @@ struct Screen {
     notice: Option<String>,
     reloading: bool,
     tints: Tints,
+    checkout: std::result::Result<Checkout, String>,
+    opening: Option<String>,
+    reviewing: Option<Reviewing>,
+    comparison: Option<Comparison>,
+    diff: Diff,
 }
 
 impl Screen {
@@ -349,7 +416,7 @@ impl Screen {
             Action::List(command) => self.listing.repeated(command, count),
             Action::Palette => self.palette.open("command", frame::commands(&self.keymap)),
             Action::Browse => self.browse(),
-            Action::Reload | Action::Quit => return Some(action),
+            Action::Open | Action::Reload | Action::Quit => return Some(action),
         }
 
         None
@@ -363,6 +430,83 @@ impl Screen {
             Ok(()) => format!("opened #{} in the browser", pull_request.number),
             Err(error) => format!("could not open the browser: {error}"),
         });
+    }
+
+    fn open(&mut self, loader: &Loader) {
+        let Some(pull_request) = self.listing.selected().cloned() else {
+            return;
+        };
+        match &self.checkout {
+            Ok(checkout) => {
+                self.notice = Some(format!("fetching #{}…", pull_request.number));
+                self.opening = Some(pull_request.id.clone());
+                loader.open(pull_request, checkout.clone());
+            }
+            Err(reason) => self.notice = Some(reason.clone()),
+        }
+    }
+
+    fn opened(
+        &mut self,
+        pull_request: PullRequest,
+        opened: std::result::Result<Changes, String>,
+    ) -> Result<()> {
+        if self.opening.as_deref() != Some(pull_request.id.as_str()) {
+            return Ok(());
+        }
+        self.opening = None;
+        match opened {
+            Ok(changes) => {
+                self.notice = None;
+                self.comparison = Some(changes.comparison.clone());
+                self.reviewing = Some(Reviewing::new(
+                    pull_request,
+                    changes,
+                    self.diff.presentation,
+                    self.diff.theme.clone(),
+                    self.diff.keymap.clone(),
+                )?);
+            }
+            Err(reason) => self.notice = Some(reason),
+        }
+
+        Ok(())
+    }
+
+    fn review(&mut self, key: KeyEvent, session: &mut Session) -> Result<bool> {
+        let Some(reviewing) = &mut self.reviewing else {
+            return Ok(false);
+        };
+        match reviewing.key(Key::from(key))? {
+            Asked::Nothing => {}
+            Asked::Back => self.reviewing = None,
+            Asked::Quit => return Ok(true),
+            Asked::Browse => {
+                let opened = open::that_detached(&reviewing.pull_request().url);
+                reviewing.notify(match opened {
+                    Ok(()) => "opened in the browser".to_owned(),
+                    Err(error) => format!("could not open the browser: {error}"),
+                });
+            }
+            Asked::Copy(text) => reviewing.notify(match session.copy(&text) {
+                Ok(()) => format!("copied {text}"),
+                Err(error) => error.to_string(),
+            }),
+            Asked::Peek { path, line } => {
+                let read = match (&self.checkout, &self.comparison) {
+                    (Ok(checkout), Some(comparison)) => {
+                        checkout.file(comparison, &path).map_err(|error| error.to_string())
+                    }
+                    _ => Err("the clone this diff was read from is gone".to_owned()),
+                };
+                match read {
+                    Ok(content) => reviewing.peek(path, &content, line)?,
+                    Err(reason) => reviewing.notify(reason),
+                }
+            }
+        }
+
+        Ok(false)
     }
 
     fn mouse(&mut self, mouse: MouseEvent) {
@@ -389,6 +533,10 @@ impl Screen {
     }
 
     fn draw(&mut self, frame: &mut Frame) {
+        if let Some(reviewing) = &mut self.reviewing {
+            frame.render_widget(reviewing, frame.area());
+            return;
+        }
         self.listing.at(Timestamp::now());
         let [above, bottom] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());

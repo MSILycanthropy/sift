@@ -3,8 +3,16 @@
 A terminal client for GitHub pull requests. Run it inside a repository to see
 its pull requests, and open one to review it in [Sift](../sift).
 
-Early days: `glean` opens the list of pull requests, `Tab` moves between its
-filters, and `r` reloads it. Opening one in Sift is next.
+`glean` opens the list of pull requests. `Tab` moves between its filters, `r`
+reloads it, `o` opens the one under the cursor in the browser, and `Enter` opens
+its diff in Sift, with Sift's keys. `q` comes back to the list.
+
+`Enter` fetches the pull request's commits into the clone you're standing in,
+over HTTPS with the token Glean signed in with. It adds objects and moves no
+ref. Outside a clone of the repository there is nothing to fetch into, so only
+`o` works there.
+
+Early days: reviewing, commenting and merging are still to come.
 
 ## Usage
 

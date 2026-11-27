@@ -1,0 +1,92 @@
+//! Glean's own frame around Sift's diff: its keys beside the diff's, and the rows its palette offers.
+
+use std::path::PathBuf;
+
+use keys::{Keymap, Result, keymap};
+use picker::Entry;
+use sift::command::{self, ANNOTATIONS, Command};
+
+/// What a key does while a pull request's diff is on screen: one of the
+/// diff's commands, or one of Glean's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Action {
+    Diff(Command),
+    Back,
+    Palette,
+    FindFile,
+    GoToLine,
+    Browse,
+    Quit,
+}
+
+/// What choosing a row of the diff's palette does.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    Action(Action),
+    Line(usize),
+    File(PathBuf),
+}
+
+/// The commands the footer names, most wanted first.
+pub const HINTED: [&str; 7] = [
+    "next-hunk",
+    "next-file",
+    "toggle-viewed",
+    "toggle-file-list",
+    "find-file",
+    "toggle-layout",
+    "back",
+];
+
+pub fn keymap() -> Result<Keymap<Action>> {
+    use Action as A;
+
+    let own = keymap! {
+        "General" {
+            "palette" => A::Palette, "Command palette", [":", "C-t"];
+            "back" => A::Back, "Back to the list", ["q", "Esc"], hint: "back", pinned: true;
+            "open-in-browser" => A::Browse, "Open in the browser", ["gx"];
+            "quit" => A::Quit, "Quit", ["ZZ", "C-c"];
+        }
+        "Files" {
+            "find-file" => A::FindFile, "Find file", ["/", "C-f", "C-p"], hint: "find";
+        }
+        "Diff" {
+            "go-to-line" => A::GoToLine, "Go to a line", ["C-g"];
+        }
+    }?;
+    let diff = command::keymap().retain(|binding| binding.section != ANNOTATIONS).map(A::Diff);
+
+    Ok(diff.joined(own)?.arranged(&sift::frame::SECTIONS))
+}
+
+pub fn commands(keymap: &Keymap<Action>, holding: &[&str]) -> Vec<Entry<Target>> {
+    keymap
+        .bindings()
+        .iter()
+        .filter(|binding| binding.command != Action::Palette)
+        .filter_map(|binding| Entry::of(binding, holding))
+        .map(|entry| entry.map(Target::Action))
+        .collect()
+}
+
+pub fn files(changed: Vec<PathBuf>, known: &[PathBuf]) -> Vec<Entry<Target>> {
+    let unchanged: Vec<PathBuf> =
+        known.iter().filter(|path| !changed.contains(path)).cloned().collect();
+
+    changed
+        .into_iter()
+        .chain(unchanged)
+        .map(|path| {
+            let label = path.display().to_string();
+            Entry::new(Target::File(path), label)
+        })
+        .collect()
+}
+
+pub fn leading(query: &str) -> Vec<Entry<Target>> {
+    match query.trim().parse::<usize>() {
+        Ok(line) if line > 0 => vec![Entry::new(Target::Line(line), format!("Go to line {line}"))],
+        _ => Vec::new(),
+    }
+}

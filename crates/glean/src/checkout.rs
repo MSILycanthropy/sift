@@ -8,7 +8,7 @@ use crate::model::{PullRequest, Repository};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{directory} is not a clone of {repository}")]
+    #[error("no clone of {repository} in {directory}")]
     NotAClone { directory: PathBuf, repository: Repository },
     #[error(transparent)]
     Git(Box<sift::git::Error>),
