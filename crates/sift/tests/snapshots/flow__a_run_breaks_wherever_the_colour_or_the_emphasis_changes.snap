@@ -3,7 +3,7 @@ source: tests/flow.rs
 assertion_line: 138
 expression: "highlighted(\"let total = 1;\\n\", \"let total = 42;\\n\", Viewport::default())"
 ---
- 0   old #9d7cd8  "let" #c0caf5  " total = " #2ac3de⟦⟧"1" #89ddff  ";"
- 0   new #9d7cd8  "let" #c0caf5  " total = " #2ac3de⟦⟧"42" #89ddff  ";"
+ 0   old #9d7cd8  "let" #c0caf5  " total " #89ddff  "=" #c0caf5  " " #ff9e64⟦⟧"1" #89ddff  ";"
+ 0   new #9d7cd8  "let" #c0caf5  " total " #89ddff  "=" #c0caf5  " " #ff9e64⟦⟧"42" #89ddff  ";"
  1   old 
  1   new

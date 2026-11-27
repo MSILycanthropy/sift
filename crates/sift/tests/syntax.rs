@@ -80,7 +80,7 @@ fn an_unknown_extension_falls_back_to_plain_text_without_failing() {
 fn a_file_is_highlighted_by_the_grammar_its_extension_names() {
     let painted = painted("[package]\nname = \"sift\"\n", "Cargo.toml");
 
-    assert_eq!(color_of(&painted, "package"), "#2ac3de");
+    assert_eq!(color_of(&painted, "package"), "#73daca");
     assert_eq!(color_of(&painted, "\"sift\""), "#9ece6a");
 }
 
@@ -88,8 +88,8 @@ fn a_file_is_highlighted_by_the_grammar_its_extension_names() {
 fn a_file_without_an_extension_is_highlighted_by_its_shebang() {
     let painted = painted("#!/usr/bin/env bash\necho hi\n", "script");
 
-    assert_eq!(color_of(&painted, "#!/usr/bin/env bash"), "#565f89");
-    assert_eq!(color_of(&painted, "echo"), "#7aa2f7");
+    assert_eq!(color_of(&painted, "#!/usr/bin/env bash"), "#7dcfff");
+    assert_eq!(color_of(&painted, "echo"), "#2ac3de");
 }
 
 #[test]

@@ -208,7 +208,7 @@ impl TerminalColors {
     }
 }
 
-const DARK_SYNTAX: &str = "tokyonight";
+const DARK_SYNTAX: &str = "tokyonight_night";
 const LIGHT_SYNTAX: &str = "github_light";
 
 /// Everything Sift colours with.
