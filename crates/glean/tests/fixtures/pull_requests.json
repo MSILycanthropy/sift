@@ -1,6 +1,7 @@
 {
   "data": {
     "repository": { "id": "R_kgDOsift" },
+    "viewer": { "login": "hubot" },
     "search": {
       "pageInfo": { "hasNextPage": true, "endCursor": "Y3Vyc29yOjIw" },
       "nodes": [

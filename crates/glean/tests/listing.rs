@@ -361,6 +361,68 @@ fn counts() -> Counts {
     Counts { open: 4, mine: 1, review_requested: 0, drafts: 1, closed: 137 }
 }
 
+fn awaited(number: u64, title: &str, author: &str, reviewers: &[&str]) -> PullRequest {
+    let standing = Standing {
+        requested_reviewers: reviewers.iter().map(|reviewer| (*reviewer).to_owned()).collect(),
+        ..standing(ReviewDecision::ReviewRequired, CheckState::Passed, 10, 2)
+    };
+
+    PullRequest { standing: Some(standing), ..opened(number, title, author, 2) }
+}
+
+#[test]
+fn the_second_line_ends_with_who_a_pull_request_is_waiting_on_and_whether_it_conflicts() {
+    let mut listing = listing();
+    listing.sign("hubot");
+    let mut conflicting = awaited(4, "Waiting on nobody, but it conflicts", "dave", &[]);
+    if let Some(standing) = &mut conflicting.standing {
+        standing.mergeability = Mergeability::Conflicting;
+    }
+    listing.list(
+        Filter::Open,
+        vec![
+            awaited(1, "Waiting on the reader", "alice", &["hubot"]),
+            awaited(2, "Waiting on others, and the reader's own", "hubot", &["bob", "carol"]),
+            awaited(3, "Waiting on more than there is room to name", "erin", &["a", "b", "c", "d"]),
+            conflicting,
+        ],
+    );
+    listing.run(Command::Bottom);
+
+    insta::assert_snapshot!(screen(&mut listing, 100, 17));
+}
+
+#[test]
+fn waiting_on_the_reader_is_picked_out_and_conflicts_are_red() {
+    let mut listing = listing();
+    listing.sign("hubot");
+    let mut conflicting = awaited(2, "Conflicts", "dave", &[]);
+    if let Some(standing) = &mut conflicting.standing {
+        standing.mergeability = Mergeability::Conflicting;
+    }
+    listing.list(Filter::Open, vec![awaited(1, "Waiting", "alice", &["hubot"]), conflicting]);
+    let buffer = buffer(&mut listing, 100, 12);
+    let colour_of = |words: &str, y: u16| {
+        let row: String = (0..100).map(|x| buffer[(x, y)].symbol()).collect();
+        let at =
+            row.find(words).map(|byte| row[..byte].chars().count()).expect("the note is drawn");
+        buffer[(u16::try_from(at).expect("the note is on screen"), y)].fg
+    };
+
+    assert_eq!(colour_of("waiting on you", 6), Color::from(TokyoNight::TINTS.attention));
+    assert_eq!(colour_of("conflicts", 9), Color::from(TokyoNight::TINTS.removed_text));
+}
+
+#[test]
+fn a_pull_request_that_is_not_open_says_nothing_of_who_it_waits_on() {
+    let mut listing = listing();
+    let merged = PullRequest { state: State::Merged, ..awaited(1, "Merged", "alice", &["bob"]) };
+    let draft = PullRequest { state: State::Draft, ..awaited(2, "Draft", "alice", &["bob"]) };
+    listing.list(Filter::Open, vec![merged, draft]);
+
+    assert!(!screen(&mut listing, 100, 12).contains("waiting on"));
+}
+
 #[test]
 fn each_tab_carries_how_many_pull_requests_it_holds() {
     let mut listing = listed();

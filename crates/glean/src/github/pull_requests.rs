@@ -14,10 +14,12 @@ const GHOST: &str = "ghost";
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Cursor(String);
 
-/// One page of a listing, and where the next one starts if there is more.
+/// One page of a listing, who asked for it, and where the next one starts if
+/// there is more.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Page {
     pub pull_requests: Vec<PullRequest>,
+    pub viewer: String,
     pub next: Option<Cursor>,
 }
 
@@ -32,6 +34,7 @@ struct Variables<'cursor> {
 
 #[derive(Deserialize)]
 struct Data {
+    viewer: Login,
     search: Search,
 }
 
@@ -136,7 +139,7 @@ fn read(data: Data) -> Result<Page> {
     let page_info = data.search.page_info;
     let next = page_info.end_cursor.filter(|_| page_info.has_next_page).map(Cursor);
 
-    Ok(Page { pull_requests, next })
+    Ok(Page { pull_requests, viewer: printable(data.viewer.login), next })
 }
 
 impl Found {

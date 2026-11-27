@@ -11,7 +11,8 @@ use ratatui::widgets::Widget;
 use crate::command::Command;
 use crate::config::Labels;
 use crate::model::{
-    CheckState, Counts, Filter, Label, PullRequest, Repository, ReviewDecision, Standing, State,
+    CheckState, Counts, Filter, Label, Mergeability, PullRequest, Repository, ReviewDecision,
+    Standing, State,
 };
 use crate::ui::{Colors, Pill, ago, icon};
 
@@ -49,6 +50,8 @@ const STRONGEST: i64 = 0x80;
 
 const LABEL_GAP: usize = 1;
 const MOST_DOTS: usize = 5;
+const MOST_REVIEWERS: usize = 2;
+const YOU: &str = "you";
 const NAMES: usize = 36;
 
 /// How far the list has got with GitHub.
@@ -79,6 +82,7 @@ pub struct Listing {
     filter: Filter,
     tabs: [Tab; FILTERS.len()],
     counts: Option<Counts>,
+    viewer: Option<String>,
     labels: Labels,
     visible: usize,
     area: Rect,
@@ -93,6 +97,7 @@ impl Listing {
             filter,
             tabs: Default::default(),
             counts: None,
+            viewer: None,
             labels: Labels::default(),
             visible: 1,
             area: Rect::default(),
@@ -125,6 +130,10 @@ impl Listing {
         for pull_request in listed.filter(|listed| listed.id == id) {
             pull_request.standing = Some(standing.clone());
         }
+    }
+
+    pub fn sign(&mut self, viewer: impl Into<String>) {
+        self.viewer = Some(viewer.into());
     }
 
     pub fn label(&mut self, labels: Labels) {
@@ -423,18 +432,48 @@ impl Listing {
         let mut pen = Pen { buffer, x: area.x + INDENT, y: area.y + 1, limit: edge };
         pen.write(&format!("#{}", pull_request.number), Self::ink(self.colors.accent));
         pen.write(&format!(" opened {} by ", ago(pull_request.created, self.now)), self.muted());
-        pen.write(&pull_request.author, Style::new());
+        let mine = self.viewer.as_ref() == Some(&pull_request.author);
+        pen.write(if mine { YOU } else { &pull_request.author }, Style::new());
         pen.skip(2);
         pen.icon(icon::BRANCH, self.muted());
         pen.write(&pull_request.head.name, self.muted());
         pen.write(" → ", Self::ink(self.colors.tints.gutter));
         pen.write(&pull_request.base.name, self.muted());
+        for (words, color) in self.notes(pull_request) {
+            pen.write("  ·  ", Self::ink(self.colors.tints.gutter));
+            pen.write(&words, Self::ink(color));
+        }
         pen.skip(2);
         match self.labels {
             Labels::Names => self.chips(&pull_request.labels, NAMES, &mut pen),
             Labels::Dots if selected => self.chips(&pull_request.labels, usize::MAX, &mut pen),
             Labels::Dots | Labels::Hidden => {}
         }
+    }
+
+    fn notes(&self, pull_request: &PullRequest) -> Vec<(String, Rgb)> {
+        let open = pull_request.state == State::Open;
+        let Some(standing) = pull_request.standing.as_ref().filter(|_| open) else {
+            return Vec::new();
+        };
+
+        let mut notes = Vec::new();
+        if standing.mergeability == Mergeability::Conflicting {
+            notes.push(("conflicts".to_owned(), self.colors.tints.removed_text));
+        }
+        let asked = &standing.requested_reviewers;
+        if asked.iter().any(|reviewer| Some(reviewer) == self.viewer.as_ref()) {
+            notes.push((format!("waiting on {YOU}"), self.colors.tints.attention));
+        } else if !asked.is_empty() {
+            let named = asked.iter().take(MOST_REVIEWERS).cloned().collect::<Vec<_>>().join(", ");
+            let rest = match asked.len().saturating_sub(MOST_REVIEWERS) {
+                0 => String::new(),
+                more => format!(" +{more}"),
+            };
+            notes.push((format!("waiting on {named}{rest}"), self.colors.tints.muted));
+        }
+
+        notes
     }
 
     fn chips(&self, labels: &[Label], most: usize, pen: &mut Pen) {

@@ -153,7 +153,10 @@ fn list(arguments: Arguments) -> Result<()> {
             }
             Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse),
             Message::Terminal(Event::Resize | Event::Paste(_)) => {}
-            Message::Listed(filter, Ok(page)) => screen.listing.list(filter, page.pull_requests),
+            Message::Listed(filter, Ok(page)) => {
+                screen.listing.sign(page.viewer);
+                screen.listing.list(filter, page.pull_requests);
+            }
             Message::Listed(filter, Err(error)) => {
                 if let Some(reason) = screen.listing.fail(filter, error.to_string()) {
                     screen.notice = Some(reason);

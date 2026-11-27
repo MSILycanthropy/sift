@@ -276,6 +276,14 @@ fn a_page_with_more_after_it_asks_for_the_next_from_where_it_ended() {
 }
 
 #[test]
+fn a_listing_says_who_asked_for_it() {
+    let (client, _server) = answering(200, LISTED);
+    let page = client.pull_requests(&sift(), Filter::Open, None).expect("the listing reads");
+
+    assert_eq!(page.viewer, "hubot");
+}
+
+#[test]
 fn the_last_page_has_nothing_after_it() {
     let last = LISTED.replacen(r#""hasNextPage": true"#, r#""hasNextPage": false"#, 1);
     let (client, _server) = answering(200, last);
