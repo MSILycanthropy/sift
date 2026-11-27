@@ -11,16 +11,17 @@ use glean::config::Config;
 use glean::diff;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
-use glean::model::{Counts, Filter, PullRequest, Repository, Standing};
+use glean::model::{Counts, Details, Filter, PullRequest, Repository, Standing};
+use glean::page;
 use glean::requests::{Request, Requests};
-use glean::ui::{Asked, Colors, Listing, Reviewing};
+use glean::ui::{Asked, Colors, Conversation, Heading, Listing, Reviewing, Tab};
 use hints::Footer;
 use host::{Event, Session};
 use jiff::Timestamp;
 use keys::{Key, Keymap, Pending, Pressed};
 use picker::{Outcome, Picker};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyEvent, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::text::Line;
 use sift::git::Comparison;
@@ -83,6 +84,7 @@ enum Message {
     Stood(glean::github::Result<Vec<(String, Standing)>>),
     Settled(Filter),
     Counted(glean::github::Result<Counts>),
+    Detailed(String, glean::github::Result<Details>),
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Tick,
 }
@@ -98,7 +100,8 @@ fn list(arguments: Arguments) -> Result<()> {
     let base = frame::keymap()?;
     let keymap = frame::rebound(&base, &config.keys)?;
     let reviewing = diff::keymap()?.rebound(&config.keys)?;
-    config.keys.unknown(keymap.names().chain(reviewing.names()))?;
+    let paging = page::keymap()?.rebound(&config.keys)?;
+    config.keys.unknown(keymap.names().chain(reviewing.names()).chain(paging.names()))?;
     let directory = std::env::current_dir()?;
     let repository = match arguments.repository {
         Some(repository) => repository,
@@ -134,7 +137,7 @@ fn list(arguments: Arguments) -> Result<()> {
     let mut loader = Loader { client, repository: repository.clone(), sender, requests };
     loader.count();
     loader.refresh(filter, 0);
-    let mut listing = Listing::new(repository, filter, colors);
+    let mut listing = Listing::new(repository.clone(), filter, colors);
     listing.label(config.labels.unwrap_or_default());
     let mut screen = Screen {
         listing,
@@ -145,6 +148,12 @@ fn list(arguments: Arguments) -> Result<()> {
         reloading: false,
         tints,
         checkout,
+        repository,
+        colors,
+        viewer: None,
+        paging,
+        page: None,
+        files: false,
         opening: None,
         reviewing: None,
         comparison: None,
@@ -153,7 +162,7 @@ fn list(arguments: Arguments) -> Result<()> {
 
     session.draw(|frame| screen.draw(frame))?;
     loop {
-        let message = if screen.reviewing.is_none() && screen.listing.waiting() {
+        let message = if screen.waiting() {
             match messages.recv_timeout(FRAME) {
                 Ok(message) => Some(message),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -183,14 +192,14 @@ fn handle(
     session: &mut Session,
 ) -> Result<bool> {
     match message {
-        Message::Terminal(Event::Key(key)) if screen.reviewing.is_some() => {
+        Message::Terminal(Event::Key(key)) if screen.reviewing() => {
             return screen.review(key, session);
         }
-        Message::Terminal(Event::Mouse(mouse)) if screen.reviewing.is_some() => {
-            if let Some(reviewing) = &mut screen.reviewing {
-                reviewing.mouse(mouse)?;
-            }
+        Message::Terminal(Event::Key(key)) if screen.page.is_some() => {
+            return Ok(screen.paged(key, loader));
         }
+        Message::Terminal(Event::Mouse(mouse)) => screen.moused(mouse, loader)?,
+        Message::Detailed(id, detailed) => screen.detailed(&id, detailed),
         Message::Opened(pull_request, opened) => screen.opened(*pull_request, opened)?,
         Message::Terminal(Event::Key(key)) => {
             let shown = screen.listing.filter();
@@ -212,11 +221,11 @@ fn handle(
                 _ => {}
             }
         }
-        Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse),
         Message::Terminal(Event::Resize | Event::Paste(_)) => {}
         Message::Listed(request, Ok(page)) => {
             let filter = request.filter;
             loader.requests.listed(filter, page.next.clone());
+            screen.viewer = Some(page.viewer.clone());
             screen.listing.sign(page.viewer);
             screen.listing.continues(filter, page.next.is_some());
             if request.after.is_some() {
@@ -339,6 +348,18 @@ impl Loader {
             .expect("the open thread cannot fail to start");
     }
 
+    fn detail(&self, pull_request: &PullRequest) {
+        let (client, repository, sender) =
+            (self.client.clone(), self.repository.clone(), self.sender.clone());
+        let (id, number) = (pull_request.id.clone(), pull_request.number);
+        thread::Builder::new()
+            .name("detail".to_owned())
+            .spawn(move || {
+                let _ = sender.send(Message::Detailed(id, client.details(&repository, number)));
+            })
+            .expect("the detail thread cannot fail to start");
+    }
+
     fn count(&self) {
         let (client, repository, sender) =
             (self.client.clone(), self.repository.clone(), self.sender.clone());
@@ -365,6 +386,15 @@ fn tick(sender: Sender<Message>, interval: Duration) {
         .expect("the refresh thread cannot fail to start");
 }
 
+/// One pull request's page on screen: its conversation, the palette over it,
+/// and the keys pressed so far.
+struct Viewing {
+    conversation: Conversation,
+    palette: Picker<page::Action>,
+    pending: Pending,
+    notice: Option<String>,
+}
+
 /// What every diff Glean opens is drawn with.
 struct Diff {
     keymap: Keymap<diff::Action>,
@@ -384,6 +414,12 @@ struct Screen {
     reloading: bool,
     tints: Tints,
     checkout: std::result::Result<Checkout, String>,
+    repository: Repository,
+    colors: Colors,
+    viewer: Option<String>,
+    paging: Keymap<page::Action>,
+    page: Option<Viewing>,
+    files: bool,
     opening: Option<String>,
     reviewing: Option<Reviewing>,
     comparison: Option<Comparison>,
@@ -391,6 +427,57 @@ struct Screen {
 }
 
 impl Screen {
+    fn moused(&mut self, mouse: MouseEvent, loader: &mut Loader) -> Result<()> {
+        if self.reviewing() {
+            let asked = match &mut self.reviewing {
+                Some(reviewing) => reviewing.mouse(mouse)?,
+                None => Asked::Nothing,
+            };
+            if asked == Asked::Conversation {
+                self.files = false;
+            }
+            return Ok(());
+        }
+        if let Some(page) = &mut self.page {
+            let mut files = false;
+            match mouse.kind {
+                MouseEventKind::ScrollDown => page.conversation.run(page::Action::Next),
+                MouseEventKind::ScrollUp => page.conversation.run(page::Action::Previous),
+                MouseEventKind::Down(MouseButton::Left) => {
+                    let clicked = page.conversation.tab_at(mouse.column, mouse.row);
+                    files = clicked == Some(Tab::Files);
+                }
+                _ => {}
+            }
+            if files {
+                self.files(loader);
+            }
+            return Ok(());
+        }
+        let shown = self.listing.filter();
+        self.mouse(mouse);
+        let filter = self.listing.filter();
+        if filter != shown && !self.listing.holds_nothing(filter) {
+            loader.refresh(filter, self.listing.listed(filter));
+        }
+
+        Ok(())
+    }
+
+    fn reviewing(&self) -> bool {
+        self.files && self.reviewing.is_some()
+    }
+
+    fn waiting(&self) -> bool {
+        if self.reviewing() {
+            return false;
+        }
+        match &self.page {
+            Some(page) => page.conversation.waiting(),
+            None => self.listing.waiting(),
+        }
+    }
+
     fn key(&mut self, key: KeyEvent) -> Option<Action> {
         self.notice = None;
         if self.palette.is_open() {
@@ -436,13 +523,106 @@ impl Screen {
         let Some(pull_request) = self.listing.selected().cloned() else {
             return;
         };
+        loader.detail(&pull_request);
+        let mut conversation =
+            Conversation::new(self.repository.clone(), pull_request, self.colors);
+        if let Some(viewer) = &self.viewer {
+            conversation.sign(viewer.clone());
+        }
+        conversation.highlight(self.diff.theme.syntax.clone());
+        self.page = Some(Viewing {
+            conversation,
+            palette: Picker::new(self.tints.picker()),
+            pending: Pending::default(),
+            notice: None,
+        });
+    }
+
+    fn detailed(&mut self, id: &str, detailed: glean::github::Result<Details>) {
+        let Some(page) = &mut self.page else {
+            return;
+        };
+        if page.conversation.pull_request().id != id {
+            return;
+        }
+        match detailed {
+            Ok(details) => page.conversation.load(details),
+            Err(error) => page.notice = page.conversation.fail(error.to_string()),
+        }
+    }
+
+    fn paged(&mut self, key: KeyEvent, loader: &Loader) -> bool {
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        page.notice = None;
+        let (action, count) = if page.palette.is_open() {
+            match page.palette.key(Key::from(key)) {
+                Outcome::Typed => {
+                    let query = page.palette.query().to_owned();
+                    page.palette.search(&query);
+                    (None, None)
+                }
+                Outcome::Chosen { target, .. } => (Some(target), None),
+                Outcome::Closed | Outcome::Nothing => (None, None),
+            }
+        } else {
+            match self.paging.press(&mut page.pending, Key::from(key), &[]) {
+                Pressed::Command { command, count } => (Some(command), count),
+                Pressed::Pending | Pressed::Nothing => (None, None),
+            }
+        };
+        match action {
+            None => {}
+            Some(page::Action::Quit) => return true,
+            Some(page::Action::Back) => {
+                self.page = None;
+                self.reviewing = None;
+            }
+            Some(page::Action::Palette) => {
+                page.palette.open("command", page::commands(&self.paging));
+            }
+            Some(page::Action::Browse) => {
+                let opened = open::that_detached(&page.conversation.pull_request().url);
+                page.notice = Some(match opened {
+                    Ok(()) => "opened in the browser".to_owned(),
+                    Err(error) => format!("could not open the browser: {error}"),
+                });
+            }
+            Some(page::Action::Reload) => {
+                loader.detail(page.conversation.pull_request());
+                page.notice = Some("reloading…".to_owned());
+            }
+            Some(page::Action::Files) => self.files(loader),
+            Some(moving @ (page::Action::Next | page::Action::Previous)) => {
+                for _ in 0..count.unwrap_or(1) {
+                    page.conversation.run(moving);
+                }
+            }
+            Some(other) => page.conversation.run(other),
+        }
+
+        false
+    }
+
+    fn files(&mut self, loader: &Loader) {
+        let Some(page) = &mut self.page else {
+            return;
+        };
+        let pull_request = page.conversation.pull_request().clone();
+        let read =
+            self.reviewing.as_ref().is_some_and(|read| read.pull_request().id == pull_request.id);
+        if read {
+            self.files = true;
+            return;
+        }
         match &self.checkout {
             Ok(checkout) => {
-                self.notice = Some(format!("fetching #{}…", pull_request.number));
+                page.notice = Some(format!("fetching #{}…", pull_request.number));
                 self.opening = Some(pull_request.id.clone());
                 loader.open(pull_request, checkout.clone());
             }
-            Err(reason) => self.notice = Some(reason.clone()),
+            Err(reason) => page.notice = Some(reason.clone()),
         }
     }
 
@@ -457,17 +637,36 @@ impl Screen {
         self.opening = None;
         match opened {
             Ok(changes) => {
-                self.notice = None;
+                if let Some(page) = &mut self.page {
+                    page.notice = None;
+                }
                 self.comparison = Some(changes.comparison.clone());
+                let heading = match &self.page {
+                    Some(page) if page.conversation.pull_request().id == pull_request.id => {
+                        page.conversation.heading()
+                    }
+                    _ => Heading {
+                        repository: self.repository.clone(),
+                        pull_request,
+                        viewer: self.viewer.clone(),
+                        commits: 0,
+                        checks: 0,
+                        colors: self.colors,
+                    },
+                };
+                self.files = true;
                 self.reviewing = Some(Reviewing::new(
-                    pull_request,
+                    heading,
                     changes,
                     self.diff.presentation,
                     self.diff.theme.clone(),
                     self.diff.keymap.clone(),
                 )?);
             }
-            Err(reason) => self.notice = Some(reason),
+            Err(reason) => match &mut self.page {
+                Some(page) => page.notice = Some(reason),
+                None => self.notice = Some(reason),
+            },
         }
 
         Ok(())
@@ -479,7 +678,12 @@ impl Screen {
         };
         match reviewing.key(Key::from(key))? {
             Asked::Nothing => {}
-            Asked::Back => self.reviewing = None,
+            Asked::Conversation => self.files = false,
+            Asked::Back => {
+                self.reviewing = None;
+                self.page = None;
+                self.files = false;
+            }
             Asked::Quit => return Ok(true),
             Asked::Browse => {
                 let opened = open::that_detached(&reviewing.pull_request().url);
@@ -517,6 +721,7 @@ impl Screen {
         match mouse.kind {
             MouseEventKind::ScrollDown => self.listing.run(glean::command::Command::Next),
             MouseEventKind::ScrollUp => self.listing.run(glean::command::Command::Previous),
+            MouseEventKind::Down(MouseButton::Left) => self.listing.click(mouse.column, mouse.row),
             _ => {}
         }
     }
@@ -533,8 +738,23 @@ impl Screen {
     }
 
     fn draw(&mut self, frame: &mut Frame) {
-        if let Some(reviewing) = &mut self.reviewing {
+        if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
             frame.render_widget(reviewing, frame.area());
+            return;
+        }
+        if let Some(page) = &mut self.page {
+            page.conversation.at(Timestamp::now());
+            let [above, bottom] =
+                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+            let footer = Footer {
+                status: Line::raw(page.conversation.status()),
+                notice: page.notice.clone(),
+                styles: self.tints.footer(),
+                ..Footer::picking(&self.paging, &page.pending, &[], &page::HINTED)
+            };
+            frame.render_widget(&mut page.conversation, above);
+            frame.render_widget(&page.palette.hinting(footer), bottom);
+            frame.render_widget(&page.palette, frame.area());
             return;
         }
         self.listing.at(Timestamp::now());

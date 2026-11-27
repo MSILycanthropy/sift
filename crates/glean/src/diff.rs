@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use keys::{Keymap, Result, keymap};
+use keys::{Binding, Keymap, Result, Sequence, keymap};
 use picker::Entry;
 use sift::command::{self, ANNOTATIONS, Command};
 
@@ -11,6 +11,7 @@ use sift::command::{self, ANNOTATIONS, Command};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Diff(Command),
+    Conversation,
     Back,
     Palette,
     FindFile,
@@ -28,21 +29,27 @@ pub enum Target {
 }
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 7] = [
+pub const HINTED: [&str; 8] = [
     "next-hunk",
     "next-file",
     "toggle-viewed",
     "toggle-file-list",
     "find-file",
     "toggle-layout",
+    "conversation",
     "back",
 ];
+
+/// The keys Sift moves between files with that Glean moves between a pull
+/// request's tabs with instead.
+const TABBING: [&str; 2] = ["Tab", "S-Tab"];
 
 pub fn keymap() -> Result<Keymap<Action>> {
     use Action as A;
 
     let own = keymap! {
         "General" {
+            "conversation" => A::Conversation, "Conversation", ["Tab", "S-Tab"], hint: "conversation";
             "palette" => A::Palette, "Command palette", [":", "C-t"];
             "back" => A::Back, "Back to the list", ["q", "Esc"], hint: "back", pinned: true;
             "open-in-browser" => A::Browse, "Open in the browser", ["gx"];
@@ -55,9 +62,15 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "go-to-line" => A::GoToLine, "Go to a line", ["C-g"];
         }
     }?;
-    let diff = command::keymap().retain(|binding| binding.section != ANNOTATIONS).map(A::Diff);
+    let tabbing = Sequence::all(&TABBING)?;
+    let diff = command::keymap().retain(|binding| binding.section != ANNOTATIONS).into_iter().map(
+        |binding| Binding {
+            keys: binding.keys.iter().filter(|keys| !tabbing.contains(keys)).cloned().collect(),
+            ..binding.map(A::Diff)
+        },
+    );
 
-    Ok(diff.joined(own)?.arranged(&sift::frame::SECTIONS))
+    Ok(Keymap::new(diff)?.joined(own)?.arranged(&sift::frame::SECTIONS))
 }
 
 pub fn commands(keymap: &Keymap<Action>, holding: &[&str]) -> Vec<Entry<Target>> {

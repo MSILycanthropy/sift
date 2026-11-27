@@ -4,13 +4,18 @@ A terminal client for GitHub pull requests. Run it inside a repository to see
 its pull requests, and open one to review it in [Sift](../sift).
 
 `glean` opens the list of pull requests. `Tab` moves between its filters, `r`
-reloads it, `o` opens the one under the cursor in the browser, and `Enter` opens
-its diff in Sift, with Sift's keys. `q` comes back to the list.
+reloads it, and `o` opens the one under the cursor in the browser.
 
-`Enter` fetches the pull request's commits into the clone you're standing in,
-over HTTPS with the token Glean signed in with. It adds objects and moves no
-ref. Outside a clone of the repository there is nothing to fetch into, so only
-`o` works there.
+`Enter` opens a pull request's page: what was said and done on it, who it waits
+on, and its checks, with Markdown drawn as GitHub draws it. `Tab` and `S-Tab`
+move between its Conversation and its Files changed, which is the diff in Sift
+with Sift's keys. Files there are `]f` and `[f`, since `Tab` is taken. `q` goes
+back to the list.
+
+Opening the diff fetches the pull request's commits into the clone you're
+standing in, over HTTPS with the token Glean signed in with. It adds objects
+and moves no ref. Outside a clone of the repository there is nothing to fetch
+into, so the page and `o` work there and the diff does not.
 
 Early days: reviewing, commenting and merging are still to come.
 

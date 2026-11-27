@@ -7,6 +7,8 @@ use jiff::Timestamp;
 
 use sift::diff::Side;
 
+use crate::model::CheckState;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Comment {
     pub id: String,
@@ -26,12 +28,16 @@ pub enum Placement {
     Outdated { side: Side, lines: RangeInclusive<usize> },
 }
 
-/// A conversation about one file of the diff, opened by its first comment.
+/// A conversation about one file of the diff, opened by its first comment:
+/// the review that comment was part of, and the lines of the diff it was
+/// written under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Thread {
     pub id: String,
+    pub review: Option<String>,
     pub path: PathBuf,
     pub placement: Placement,
+    pub excerpt: String,
     pub comments: Vec<Comment>,
     pub resolved: bool,
 }
@@ -62,6 +68,15 @@ pub struct Commit {
     pub headline: String,
     pub author: String,
     pub created: Timestamp,
+    pub checks: Option<CheckState>,
+}
+
+/// Someone asked to review, and where their last review stands. `None` is
+/// asked and yet to answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Reviewer {
+    pub login: String,
+    pub state: Option<ReviewState>,
 }
 
 /// Something done to the pull request itself, rather than said on it.

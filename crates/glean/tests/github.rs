@@ -11,6 +11,7 @@ use jiff::Timestamp;
 const LISTED: &str = include_str!("fixtures/pull_requests.json");
 const STANDINGS: &str = include_str!("fixtures/standings.json");
 const COUNTS: &str = include_str!("fixtures/counts.json");
+const DETAILS: &str = include_str!("fixtures/details.json");
 
 /// What a fake GitHub saw of one request it answered.
 struct Asked {
@@ -386,6 +387,24 @@ fn every_filters_count_is_asked_for_in_one_request() {
     insta::assert_snapshot!(
         serde_json::to_string_pretty(&asked.body["variables"]).expect("the variables are JSON")
     );
+}
+
+#[test]
+fn a_pull_requests_details_read_into_the_model() {
+    let (client, server) = answering(200, DETAILS);
+    let details = client.details(&sift(), 42).expect("the details read");
+    let asked = server.join().expect("the server answers").remove(0);
+
+    assert_eq!(asked.body["variables"]["number"], 42);
+    insta::assert_debug_snapshot!(details);
+}
+
+#[test]
+fn a_pull_request_github_does_not_have_is_an_error() {
+    let missing = r#"{"data":{"repository":{"mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":true,"pullRequest":null}}}"#;
+    let (client, _server) = answering(200, missing);
+
+    assert!(matches!(client.details(&sift(), 7), Err(Error::NotFound(_))));
 }
 
 #[test]

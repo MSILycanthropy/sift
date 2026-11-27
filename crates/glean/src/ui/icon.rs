@@ -27,3 +27,10 @@ pub const CAP_RIGHT: &str = "\u{e0b4}";
 pub const LABEL: &str = "●";
 pub const CHANGE: &str = "■";
 pub const THUMB: &str = "▐";
+
+pub const COMMIT: &str = "\u{f417}";
+pub const PERSON: &str = "\u{f415}";
+pub const PUSHED: &str = "\u{f403}";
+pub const EVENT: &str = "\u{f444}";
+pub const CONVERSATION: &str = "\u{f442}";
+pub const CHECKS: &str = "\u{f45e}";

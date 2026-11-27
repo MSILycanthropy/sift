@@ -8,6 +8,7 @@ description = "A terminal client for GitHub pull requests, built on sift."
 
 [dependencies]
 clap.workspace = true
+comrak = { version = "1.2.0", default-features = false, features = ["shortcodes"] }
 config = { path = "../config" }
 gix = { workspace = true, features = ["sha1", "blocking-http-transport-reqwest-rust-tls"] }
 hints = { path = "../hints" }
@@ -23,6 +24,7 @@ serde.workspace = true
 serde_json = "1.0.154"
 settings = { path = "../settings" }
 sift = { path = "../sift" }
+tabs = { path = "../tabs" }
 thiserror.workspace = true
 
 [dev-dependencies]

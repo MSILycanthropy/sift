@@ -7,5 +7,6 @@ pub mod diff;
 pub mod frame;
 pub mod github;
 pub mod model;
+pub mod page;
 pub mod requests;
 pub mod ui;

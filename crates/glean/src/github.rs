@@ -3,6 +3,7 @@
 mod client;
 mod commits;
 mod counts;
+mod details;
 mod pull_requests;
 mod standings;
 

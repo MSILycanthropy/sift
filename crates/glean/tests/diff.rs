@@ -25,10 +25,17 @@ fn command(action: Action) -> Pressed<Action> {
 #[test]
 fn sifts_keys_and_gleans_own_live_in_one_keymap() {
     assert_eq!(pressed("n", &[]), command(Action::Diff(Command::NextHunk)));
-    assert_eq!(pressed("Tab", &[]), command(Action::Diff(Command::NextFile)));
+    assert_eq!(pressed("]f", &[]), command(Action::Diff(Command::NextFile)));
+    assert_eq!(pressed("[f", &[]), command(Action::Diff(Command::PreviousFile)));
     assert_eq!(pressed("q", &[]), command(Action::Back));
     assert_eq!(pressed("gx", &[]), command(Action::Browse));
     assert_eq!(pressed("ZZ", &[]), command(Action::Quit));
+}
+
+#[test]
+fn tab_and_shift_tab_leave_sifts_files_for_the_pull_requests_tabs() {
+    assert_eq!(pressed("Tab", &[]), command(Action::Conversation));
+    assert_eq!(pressed("S-Tab", &[]), command(Action::Conversation));
 }
 
 #[test]

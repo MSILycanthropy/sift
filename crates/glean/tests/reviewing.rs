@@ -4,11 +4,12 @@ use std::path::PathBuf;
 
 use glean::checkout::Changes;
 use glean::diff;
-use glean::model::{Branch, PullRequest, State};
-use glean::ui::{Asked, Reviewing};
+use glean::model::{Branch, PullRequest, Repository, State};
+use glean::ui::{Asked, Colors, Heading, Reviewing};
 use jiff::Timestamp;
 use keys::{Key, Sequence};
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
 use sift::diff::{FileDiff, Source};
@@ -44,6 +45,17 @@ fn pull_request() -> PullRequest {
     }
 }
 
+fn heading() -> Heading {
+    Heading {
+        repository: Repository { owner: "MSILycanthropy".to_owned(), name: "sift".to_owned() },
+        pull_request: pull_request(),
+        viewer: None,
+        commits: 3,
+        checks: 4,
+        colors: Colors::default(),
+    }
+}
+
 fn reviewing() -> Reviewing {
     let changes = Changes {
         comparison: Comparison::default(),
@@ -59,9 +71,9 @@ fn reviewing() -> Reviewing {
     };
     let keymap = diff::keymap().expect("the diff's keys do not clash");
     let mut reviewing =
-        Reviewing::new(pull_request(), changes, Presentation::default(), Theme::default(), keymap)
+        Reviewing::new(heading(), changes, Presentation::default(), Theme::default(), keymap)
             .expect("the review draws");
-    let _ = screen(&mut reviewing, 100, 10);
+    let _ = screen(&mut reviewing, 100, 18);
 
     reviewing
 }
@@ -97,8 +109,8 @@ fn screen(reviewing: &mut Reviewing, width: u16, height: u16) -> String {
 }
 
 #[test]
-fn the_diff_is_drawn_over_a_footer_naming_the_pull_request() {
-    insta::assert_snapshot!(screen(&mut reviewing(), 100, 10));
+fn the_diff_is_drawn_under_the_pull_requests_tabs_and_over_a_footer() {
+    insta::assert_snapshot!(screen(&mut reviewing(), 100, 18));
 }
 
 #[test]
@@ -117,6 +129,26 @@ fn escape_lets_go_of_a_selection_before_it_goes_back() {
 }
 
 #[test]
+fn tab_and_shift_tab_ask_for_the_conversation() {
+    assert_eq!(press(&mut reviewing(), "Tab"), Asked::Conversation);
+    assert_eq!(press(&mut reviewing(), "S-Tab"), Asked::Conversation);
+}
+
+#[test]
+fn a_click_on_the_conversation_tab_asks_for_the_conversation() {
+    let mut reviewing = reviewing();
+    let click = |column, row| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    assert_eq!(reviewing.mouse(click(6, 5)).expect("the click is taken"), Asked::Conversation);
+    assert_eq!(reviewing.mouse(click(60, 5)).expect("the click is taken"), Asked::Nothing);
+}
+
+#[test]
 fn copying_and_the_browser_are_asked_of_the_program() {
     let mut reviewing = reviewing();
 
@@ -129,7 +161,7 @@ fn copying_and_the_browser_are_asked_of_the_program() {
 fn the_next_file_key_moves_the_review_and_asks_nothing() {
     let mut reviewing = reviewing();
 
-    assert_eq!(press(&mut reviewing, "Tab"), Asked::Nothing);
+    assert_eq!(press(&mut reviewing, "]f"), Asked::Nothing);
     assert_eq!(press(&mut reviewing, "yp"), Asked::Copy("src/total.rs".to_owned()));
 }
 
@@ -149,8 +181,8 @@ fn finding_a_file_that_did_not_change_asks_for_its_content() {
 fn a_notice_takes_the_footers_left_until_the_next_key() {
     let mut reviewing = reviewing();
     reviewing.notify("copied src/total.rs");
-    assert!(screen(&mut reviewing, 100, 10).contains("copied src/total.rs"));
+    assert!(screen(&mut reviewing, 100, 18).contains("copied src/total.rs"));
 
     press(&mut reviewing, "j");
-    assert!(!screen(&mut reviewing, 100, 10).contains("copied src/total.rs"));
+    assert!(!screen(&mut reviewing, 100, 18).contains("copied src/total.rs"));
 }

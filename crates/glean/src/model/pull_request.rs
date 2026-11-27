@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use hue::Rgb;
 use jiff::Timestamp;
 
-use crate::model::{Activity, Check, CheckState, Thread};
+use crate::model::{Activity, Check, CheckState, Reviewer, Thread};
 
 /// Where a pull request stands. A draft is open but not yet asking for review.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -137,6 +137,9 @@ pub struct Details {
     pub body: String,
     pub timeline: Vec<Activity>,
     pub threads: Vec<Thread>,
+    pub reviewers: Vec<Reviewer>,
+    pub assignees: Vec<String>,
+    pub participants: Vec<String>,
     pub checks: Vec<Check>,
     pub viewed: Vec<PathBuf>,
     pub merge_methods: Vec<MergeMethod>,

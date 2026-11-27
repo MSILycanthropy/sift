@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 pub use check::{Check, CheckState};
 pub use conversation::{
-    Activity, Change, ChangeKind, Comment, Commit, Placement, Review, ReviewState, Thread,
+    Activity, Change, ChangeKind, Comment, Commit, Placement, Review, ReviewState, Reviewer, Thread,
 };
 pub use pull_request::{
     Branch, Counts, Details, Filter, Label, MergeMethod, Mergeability, PullRequest, ReviewDecision,

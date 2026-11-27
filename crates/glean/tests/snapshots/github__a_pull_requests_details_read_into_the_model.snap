@@ -1,0 +1,243 @@
+---
+source: crates/glean/tests/github.rs
+expression: details
+---
+Details {
+    body: "Moves highlighting off inkjet and onto lumis.\n\nSQL goes: its grammar alone was a third of the binary.",
+    timeline: [
+        Commit(
+            Commit {
+                id: "a7d8430000000000000000000000000000000000",
+                headline: "feat(sift)!: highlight with lumis",
+                author: "octocat",
+                created: 2026-11-24T09:00:00Z,
+                checks: Some(
+                    Passed,
+                ),
+            },
+        ),
+        Commit(
+            Commit {
+                id: "15abf64000000000000000000000000000000000",
+                headline: "test(syntax): snapshots",
+                author: "Someone Else",
+                created: 2026-11-24T09:30:00Z,
+                checks: None,
+            },
+        ),
+        Change(
+            Change {
+                actor: "octocat",
+                at: 2026-11-24T10:00:00Z,
+                kind: ReviewRequested {
+                    reviewer: "hubot",
+                },
+            },
+        ),
+        Comment(
+            Comment {
+                id: "IC_1",
+                author: "monalisa",
+                body: "Looks good from here.",
+                created: 2026-11-24T12:00:00Z,
+                edited: false,
+                pending: false,
+            },
+        ),
+        Review(
+            Review {
+                id: "PRR_1",
+                author: "hubot",
+                state: ChangesRequested,
+                body: "Mostly there.",
+                submitted: Some(
+                    2026-11-25T10:00:00Z,
+                ),
+            },
+        ),
+        Change(
+            Change {
+                actor: "octocat",
+                at: 2026-11-25T12:00:00Z,
+                kind: Retitled {
+                    from: "lumis",
+                    to: "Highlight with lumis",
+                },
+            },
+        ),
+        Change(
+            Change {
+                actor: "octocat",
+                at: 2026-11-26T08:00:00Z,
+                kind: ForcePushed,
+            },
+        ),
+        Change(
+            Change {
+                actor: "octocat",
+                at: 2026-11-26T08:10:00Z,
+                kind: ConvertedToDraft,
+            },
+        ),
+        Change(
+            Change {
+                actor: "octocat",
+                at: 2026-11-26T08:20:00Z,
+                kind: ReadyForReview,
+            },
+        ),
+        Change(
+            Change {
+                actor: "ghost",
+                at: 2026-11-26T09:00:00Z,
+                kind: Closed,
+            },
+        ),
+        Change(
+            Change {
+                actor: "octocat",
+                at: 2026-11-26T09:05:00Z,
+                kind: Reopened,
+            },
+        ),
+        Change(
+            Change {
+                actor: "hubot",
+                at: 2026-11-27T09:00:00Z,
+                kind: Merged,
+            },
+        ),
+    ],
+    threads: [
+        Thread {
+            id: "PRRT_1",
+            review: Some(
+                "PRR_1",
+            ),
+            path: "src/syntax.rs",
+            placement: Lines {
+                side: New,
+                lines: 39..=41,
+            },
+            excerpt: "@@ -38,3 +38,4 @@\n fn theme(name: &str) {\n+    let theme = themes::get(name).unwrap_or(DEFAULT);",
+            comments: [
+                Comment {
+                    id: "PRRC_1",
+                    author: "hubot",
+                    body: "Should an unknown name be an error instead?",
+                    created: 2026-11-25T10:00:00Z,
+                    edited: false,
+                    pending: false,
+                },
+                Comment {
+                    id: "PRRC_2",
+                    author: "octocat",
+                    body: "It is now.",
+                    created: 2026-11-25T11:00:00Z,
+                    edited: true,
+                    pending: false,
+                },
+            ],
+            resolved: false,
+        },
+        Thread {
+            id: "PRRT_2",
+            review: Some(
+                "PRR_1",
+            ),
+            path: "src/theme.rs",
+            placement: Outdated {
+                side: Old,
+                lines: 12..=12,
+            },
+            excerpt: "@@ -12 +12 @@\n-old",
+            comments: [
+                Comment {
+                    id: "PRRC_3",
+                    author: "ghost",
+                    body: "Gone now.",
+                    created: 2026-11-25T10:00:00Z,
+                    edited: false,
+                    pending: true,
+                },
+            ],
+            resolved: true,
+        },
+        Thread {
+            id: "PRRT_3",
+            review: None,
+            path: "README.md",
+            placement: File,
+            excerpt: "",
+            comments: [],
+            resolved: false,
+        },
+    ],
+    reviewers: [
+        Reviewer {
+            login: "hubot",
+            state: Some(
+                ChangesRequested,
+            ),
+        },
+        Reviewer {
+            login: "monalisa",
+            state: None,
+        },
+        Reviewer {
+            login: "reviewers",
+            state: None,
+        },
+    ],
+    assignees: [
+        "octocat",
+    ],
+    participants: [
+        "octocat",
+        "hubot",
+    ],
+    checks: [
+        Check {
+            name: "fmt",
+            state: Passed,
+            url: Some(
+                "https://example.com/fmt",
+            ),
+        },
+        Check {
+            name: "clippy",
+            state: Failed,
+            url: None,
+        },
+        Check {
+            name: "test",
+            state: Running,
+            url: None,
+        },
+        Check {
+            name: "release",
+            state: Pending,
+            url: None,
+        },
+        Check {
+            name: "docs",
+            state: Skipped,
+            url: None,
+        },
+        Check {
+            name: "bench",
+            state: Cancelled,
+            url: None,
+        },
+        Check {
+            name: "coverage",
+            state: Pending,
+            url: None,
+        },
+    ],
+    viewed: [],
+    merge_methods: [
+        Squash,
+        Rebase,
+    ],
+}

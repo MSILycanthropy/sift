@@ -1,6 +1,7 @@
 //! The colours Glean draws with: Sift's tints, and the ones only a forge needs.
 
 use hue::{Ansi, Palette, Rgb, Slot};
+use ratatui::style::{Color, Modifier, Style};
 use sift::theme::{TerminalColors, Tints};
 
 const BLUE: Rgb = Rgb::new(0x7a, 0xa2, 0xf7);
@@ -34,6 +35,22 @@ impl Colors {
                 Self { tints: colors.tints(), accent, merged }
             }
             _ => Self::default(),
+        }
+    }
+}
+
+impl Colors {
+    pub fn tabs(&self) -> tabs::Styles {
+        let accent = Color::from(self.accent);
+
+        tabs::Styles {
+            chosen: Style::new()
+                .bg(accent)
+                .fg(Color::from(self.tints.background))
+                .add_modifier(Modifier::BOLD),
+            cap: Style::new().fg(accent),
+            idle: Style::new().fg(Color::from(self.tints.muted)),
+            count: Style::new().fg(Color::from(self.tints.gutter)),
         }
     }
 }

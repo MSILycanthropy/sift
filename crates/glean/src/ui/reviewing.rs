@@ -6,7 +6,7 @@ use hints::Footer;
 use keys::{Key, Keymap, Pending, Pressed};
 use picker::{Outcome, Picker};
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::MouseEvent;
+use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
@@ -17,6 +17,7 @@ use sift::ui::{Presentation, Request, Result, Review};
 use crate::checkout::Changes;
 use crate::diff::{self, Action, Target};
 use crate::model::PullRequest;
+use crate::ui::{Heading, Tab};
 
 const COMMANDS: &str = "command";
 const LINES: &str = "line";
@@ -27,6 +28,7 @@ const FILES: &str = "file";
 pub enum Asked {
     #[default]
     Nothing,
+    Conversation,
     Back,
     Quit,
     Browse,
@@ -40,7 +42,7 @@ pub enum Asked {
 /// A pull request under review: its changes in Sift's review, the palette
 /// over it, the footer under it, and the keys that reach them.
 pub struct Reviewing {
-    pull_request: PullRequest,
+    heading: Heading,
     review: Review,
     files: Vec<PathBuf>,
     palette: Picker<Target>,
@@ -48,12 +50,13 @@ pub struct Reviewing {
     keymap: Keymap<Action>,
     pending: Pending,
     notice: Option<String>,
+    area: Rect,
     tints: Tints,
 }
 
 impl Reviewing {
     pub fn new(
-        pull_request: PullRequest,
+        heading: Heading,
         changes: Changes,
         presentation: Presentation,
         theme: Theme,
@@ -62,7 +65,7 @@ impl Reviewing {
         let tints = theme.tints;
 
         Ok(Self {
-            pull_request,
+            heading,
             review: Review::new(changes.changes, presentation, theme)?,
             files: changes.files,
             palette: Picker::new(tints.picker()),
@@ -70,12 +73,13 @@ impl Reviewing {
             keymap,
             pending: Pending::default(),
             notice: None,
+            area: Rect::default(),
             tints,
         })
     }
 
     pub const fn pull_request(&self) -> &PullRequest {
-        &self.pull_request
+        &self.heading.pull_request
     }
 
     pub fn notify(&mut self, notice: impl Into<String>) {
@@ -110,13 +114,19 @@ impl Reviewing {
         }
     }
 
-    pub fn mouse(&mut self, mouse: MouseEvent) -> Result<()> {
+    pub fn mouse(&mut self, mouse: MouseEvent) -> Result<Asked> {
         self.pending.clear();
         if self.palette.is_open() {
-            return Ok(());
+            return Ok(Asked::Nothing);
         }
+        let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left);
+        let tab = self.heading.tab_at(self.area, mouse.column, mouse.row).filter(|_| pressed);
+        if tab == Some(Tab::Conversation) {
+            return Ok(Asked::Conversation);
+        }
+        self.review.mouse(mouse)?;
 
-        self.review.mouse(mouse)
+        Ok(Asked::Nothing)
     }
 
     fn act(&mut self, action: Action, count: Option<usize>) -> Result<Asked> {
@@ -129,6 +139,7 @@ impl Reviewing {
             Action::Palette => self.pick(COMMANDS, diff::commands(&self.keymap, &holding)),
             Action::GoToLine => self.pick(LINES, diff::commands(&self.keymap, &holding)),
             Action::FindFile => self.pick(FILES, diff::files(self.review.paths(), &self.files)),
+            Action::Conversation => return Ok(Asked::Conversation),
             Action::Back => return Ok(Asked::Back),
             Action::Browse => return Ok(Asked::Browse),
             Action::Quit => return Ok(Asked::Quit),
@@ -166,12 +177,7 @@ impl Reviewing {
 
     fn footer(&self) -> Footer {
         let holding = self.review.holding();
-        let status = format!(
-            "#{} {} · {}",
-            self.pull_request.number,
-            self.pull_request.title,
-            self.review.status()
-        );
+        let status = self.review.status();
         let footer = Footer {
             status: Line::raw(status),
             notice: self.notice.clone(),
@@ -185,8 +191,14 @@ impl Reviewing {
 
 impl Widget for &mut Reviewing {
     fn render(self, area: Rect, buffer: &mut Buffer) {
-        let [above, bottom] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
+        let [top, above, bottom] = Layout::vertical([
+            Constraint::Length(Heading::TALL),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+        self.area = area;
+        self.heading.draw(Tab::Files, top, buffer);
         (&mut self.review).render(above, buffer);
         (&self.footer()).render(bottom, buffer);
         (&self.palette).render(area, buffer);

@@ -638,6 +638,34 @@ fn a_reload_that_no_longer_lists_the_row_under_the_cursor_keeps_its_place_in_the
 }
 
 #[test]
+fn a_click_on_a_filters_tab_shows_that_filter() {
+    let mut listing = listed();
+    let _ = screen(&mut listing, 100, 18);
+    listing.click(13, 2);
+    assert_eq!(listing.filter(), Filter::Mine);
+
+    listing.click(13, 3);
+    assert_eq!(listing.filter(), Filter::Mine);
+}
+
+#[test]
+fn a_click_on_either_line_of_a_row_puts_the_cursor_on_it() {
+    let mut listing = listed();
+    let _ = screen(&mut listing, 100, 18);
+    listing.click(20, 8);
+    assert_eq!(numbers(&listing), Some(39));
+
+    listing.click(20, 12);
+    assert_eq!(numbers(&listing), Some(38));
+
+    listing.click(20, 10);
+    assert_eq!(numbers(&listing), Some(38));
+
+    listing.click(20, 40);
+    assert_eq!(numbers(&listing), Some(38));
+}
+
+#[test]
 fn a_list_too_small_to_draw_in_does_not_panic() {
     for (width, height) in [(0, 0), (1, 1), (3, 2), (10, 4), (200, 1)] {
         let _ = screen(&mut listed(), width, height);

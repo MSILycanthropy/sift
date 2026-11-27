@@ -1,0 +1,38 @@
+---
+source: crates/glean/tests/markdown.rs
+expression: "drawn(WRITTEN, 60)"
+---
+Summary
+
+Moves highlighting off inkjet and onto lumis, see #41 and
+thanks @alice. The old syntax-theme files are kept gone:
+https://example.com/why
+
+• Resolve the palette once
+• Follow the pattern:
+  1. first
+  2. second
+ tests pass
+ docs written
+
+▎ A quote that runs on for long enough that it has to wrap
+▎ onto a second line.
+
+▎ Warning
+▎ SQL is dropped.
+
+ fn main() {
+     let total = 42;
+ }
+
+Theme      │ Kind
+───────────┼──────
+tokyonight │ dark
+github     │ light
+
+▸ More
+Hidden until opened.
+
+────────────────────────────────────────────────────────────
+
+Done 🎉

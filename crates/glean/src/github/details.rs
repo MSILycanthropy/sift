@@ -1,0 +1,455 @@
+//! Everything about one pull request beyond its row: its body, its timeline, its threads and its checks.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use sift::diff::Side;
+
+use crate::github::{Client, Error, Result, moment, printable};
+use crate::model::{
+    Activity, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, MergeMethod,
+    Placement, Repository, Review, ReviewState, Reviewer, Thread,
+};
+
+const QUERY: &str = include_str!("details.graphql");
+
+const GHOST: &str = "ghost";
+
+#[derive(Serialize)]
+struct Variables<'repository> {
+    owner: &'repository str,
+    name: &'repository str,
+    number: u64,
+}
+
+#[derive(Deserialize)]
+struct Data {
+    repository: Hosted,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Hosted {
+    merge_commit_allowed: bool,
+    squash_merge_allowed: bool,
+    rebase_merge_allowed: bool,
+    pull_request: Option<Found>,
+}
+
+#[derive(Deserialize)]
+struct Nodes<Item> {
+    nodes: Vec<Item>,
+}
+
+#[derive(Deserialize)]
+struct Login {
+    login: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Found {
+    body: String,
+    assignees: Nodes<Login>,
+    participants: Nodes<Login>,
+    latest_opinionated_reviews: Nodes<Opinion>,
+    review_requests: Nodes<Asked>,
+    commits: Nodes<Pushed>,
+    review_threads: Nodes<Conversation>,
+    timeline_items: Nodes<Item>,
+}
+
+#[derive(Deserialize)]
+struct Opinion {
+    author: Option<Login>,
+    state: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Asked {
+    requested_reviewer: Option<Login>,
+}
+
+#[derive(Deserialize)]
+struct Pushed {
+    commit: Tip,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Tip {
+    status_check_rollup: Option<Contexts>,
+}
+
+#[derive(Deserialize)]
+struct Contexts {
+    contexts: Nodes<Reported>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename", rename_all_fields = "camelCase")]
+enum Reported {
+    CheckRun {
+        name: String,
+        status: String,
+        conclusion: Option<String>,
+        details_url: Option<String>,
+    },
+    StatusContext {
+        context: String,
+        state: String,
+        target_url: Option<String>,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Conversation {
+    id: String,
+    path: String,
+    line: Option<usize>,
+    start_line: Option<usize>,
+    original_line: Option<usize>,
+    original_start_line: Option<usize>,
+    diff_side: String,
+    subject_type: String,
+    is_resolved: bool,
+    is_outdated: bool,
+    comments: Nodes<Said>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Said {
+    id: String,
+    author: Option<Login>,
+    body: String,
+    created_at: String,
+    last_edited_at: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    diff_hunk: String,
+    #[serde(default)]
+    pull_request_review: Option<Identified>,
+}
+
+#[derive(Deserialize)]
+struct Identified {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename", rename_all_fields = "camelCase")]
+enum Item {
+    IssueComment(Said),
+    PullRequestReview {
+        id: String,
+        author: Option<Login>,
+        state: String,
+        body: String,
+        submitted_at: Option<String>,
+    },
+    PullRequestCommit {
+        commit: Written,
+    },
+    ClosedEvent(Event),
+    ReopenedEvent(Event),
+    MergedEvent(Event),
+    ReadyForReviewEvent(Event),
+    ConvertToDraftEvent(Event),
+    HeadRefForcePushedEvent(Event),
+    ReviewRequestedEvent {
+        actor: Option<Login>,
+        created_at: String,
+        requested_reviewer: Option<Login>,
+    },
+    RenamedTitleEvent {
+        actor: Option<Login>,
+        created_at: String,
+        previous_title: String,
+        current_title: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Event {
+    actor: Option<Login>,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Written {
+    oid: String,
+    message_headline: String,
+    authored_date: String,
+    author: Option<Signature>,
+    status_check_rollup: Option<Rollup>,
+}
+
+#[derive(Deserialize)]
+struct Signature {
+    name: Option<String>,
+    user: Option<Login>,
+}
+
+#[derive(Deserialize)]
+struct Rollup {
+    state: String,
+}
+
+impl Client {
+    pub fn details(&self, repository: &Repository, number: u64) -> Result<Details> {
+        let variables = Variables { owner: &repository.owner, name: &repository.name, number };
+        let data: Data = self.query(QUERY, variables)?;
+        let hosted = data.repository;
+        let methods = [
+            (hosted.merge_commit_allowed, MergeMethod::Merge),
+            (hosted.squash_merge_allowed, MergeMethod::Squash),
+            (hosted.rebase_merge_allowed, MergeMethod::Rebase),
+        ];
+        let found = hosted.pull_request.ok_or_else(|| {
+            Error::NotFound(format!("{repository} has no pull request #{number}"))
+        })?;
+
+        found.into_model(
+            methods.into_iter().filter(|(allowed, _)| *allowed).map(|(_, method)| method).collect(),
+        )
+    }
+}
+
+impl Found {
+    fn into_model(self, merge_methods: Vec<MergeMethod>) -> Result<Details> {
+        let reviewed = self.latest_opinionated_reviews.nodes.into_iter().map(|opinion| Reviewer {
+            login: who(opinion.author),
+            state: Some(review_state(&opinion.state)),
+        });
+        let awaited = self
+            .review_requests
+            .nodes
+            .into_iter()
+            .filter_map(|asked| asked.requested_reviewer)
+            .map(|reviewer| Reviewer { login: printable(reviewer.login), state: None });
+        let checks = self
+            .commits
+            .nodes
+            .into_iter()
+            .next_back()
+            .and_then(|pushed| pushed.commit.status_check_rollup)
+            .map_or_else(Vec::new, |rollup| {
+                rollup.contexts.nodes.into_iter().filter_map(Reported::into_model).collect()
+            });
+
+        Ok(Details {
+            body: printable_text(self.body),
+            timeline: self
+                .timeline_items
+                .nodes
+                .into_iter()
+                .filter_map(Item::into_model)
+                .collect::<Result<_>>()?,
+            threads: self
+                .review_threads
+                .nodes
+                .into_iter()
+                .map(Conversation::into_model)
+                .collect::<Result<_>>()?,
+            reviewers: reviewed.chain(awaited).collect(),
+            assignees: self
+                .assignees
+                .nodes
+                .into_iter()
+                .map(|login| printable(login.login))
+                .collect(),
+            participants: self
+                .participants
+                .nodes
+                .into_iter()
+                .map(|login| printable(login.login))
+                .collect(),
+            checks,
+            viewed: Vec::new(),
+            merge_methods,
+        })
+    }
+}
+
+impl Reported {
+    fn into_model(self) -> Option<Check> {
+        match self {
+            Self::CheckRun { name, status, conclusion, details_url } => {
+                let state = match (status.as_str(), conclusion.as_deref()) {
+                    ("COMPLETED", Some("SUCCESS" | "NEUTRAL")) => CheckState::Passed,
+                    ("COMPLETED", Some("SKIPPED")) => CheckState::Skipped,
+                    ("COMPLETED", Some("CANCELLED")) => CheckState::Cancelled,
+                    ("COMPLETED", _) => CheckState::Failed,
+                    ("IN_PROGRESS", _) => CheckState::Running,
+                    _ => CheckState::Pending,
+                };
+
+                Some(Check { name: printable(name), state, url: details_url })
+            }
+            Self::StatusContext { context, state, target_url } => {
+                Some(Check { name: printable(context), state: rolled(&state), url: target_url })
+            }
+            Self::Other => None,
+        }
+    }
+}
+
+impl Conversation {
+    fn into_model(self) -> Result<Thread> {
+        let side = if self.diff_side == "LEFT" { Side::Old } else { Side::New };
+        let spanning = |last: Option<usize>, first: Option<usize>| {
+            last.map(|last| first.unwrap_or(last).min(last)..=last)
+        };
+        let placement = match (
+            self.subject_type.as_str(),
+            self.is_outdated,
+            spanning(self.line, self.start_line),
+            spanning(self.original_line, self.original_start_line),
+        ) {
+            ("FILE", ..) | (_, _, None, None) => Placement::File,
+            (_, false, Some(lines), _) => Placement::Lines { side, lines },
+            (_, _, _, Some(lines)) | (_, true, Some(lines), None) => {
+                Placement::Outdated { side, lines }
+            }
+        };
+        let opening = self.comments.nodes.first();
+        let review = opening.and_then(|said| said.pull_request_review.as_ref());
+        let review = review.map(|review| review.id.clone());
+        let excerpt =
+            opening.map_or_else(String::new, |said| printable_text(said.diff_hunk.clone()));
+
+        Ok(Thread {
+            id: self.id,
+            review,
+            path: PathBuf::from(printable(self.path)),
+            placement,
+            excerpt,
+            comments: self
+                .comments
+                .nodes
+                .into_iter()
+                .map(Said::into_model)
+                .collect::<Result<_>>()?,
+            resolved: self.is_resolved,
+        })
+    }
+}
+
+impl Said {
+    fn into_model(self) -> Result<Comment> {
+        Ok(Comment {
+            id: self.id,
+            author: who(self.author),
+            body: printable_text(self.body),
+            created: moment(&self.created_at)?,
+            edited: self.last_edited_at.is_some(),
+            pending: self.state.as_deref() == Some("PENDING"),
+        })
+    }
+}
+
+impl Item {
+    fn into_model(self) -> Option<Result<Activity>> {
+        let changed = |event: Event, kind: ChangeKind| change(event.actor, &event.created_at, kind);
+        Some(match self {
+            Self::IssueComment(said) => said.into_model().map(Activity::Comment),
+            Self::PullRequestReview { id, author, state, body, submitted_at } => {
+                submitted_at.as_deref().map(moment).transpose().map(|submitted| {
+                    Activity::Review(Review {
+                        id,
+                        author: who(author),
+                        state: review_state(&state),
+                        body: printable_text(body),
+                        submitted,
+                    })
+                })
+            }
+            Self::PullRequestCommit { commit } => commit.into_model().map(Activity::Commit),
+            Self::ClosedEvent(event) => changed(event, ChangeKind::Closed),
+            Self::ReopenedEvent(event) => changed(event, ChangeKind::Reopened),
+            Self::MergedEvent(event) => changed(event, ChangeKind::Merged),
+            Self::ReadyForReviewEvent(event) => changed(event, ChangeKind::ReadyForReview),
+            Self::ConvertToDraftEvent(event) => changed(event, ChangeKind::ConvertedToDraft),
+            Self::HeadRefForcePushedEvent(event) => changed(event, ChangeKind::ForcePushed),
+            Self::ReviewRequestedEvent { actor, created_at, requested_reviewer } => {
+                let reviewer = requested_reviewer
+                    .map_or_else(String::new, |reviewer| printable(reviewer.login));
+                change(actor, &created_at, ChangeKind::ReviewRequested { reviewer })
+            }
+            Self::RenamedTitleEvent { actor, created_at, previous_title, current_title } => {
+                let kind = ChangeKind::Retitled {
+                    from: printable(previous_title),
+                    to: printable(current_title),
+                };
+                change(actor, &created_at, kind)
+            }
+            Self::Other => return None,
+        })
+    }
+}
+
+impl Written {
+    fn into_model(self) -> Result<Commit> {
+        let author = self.author.map_or_else(
+            || GHOST.to_owned(),
+            |signature| match (signature.user, signature.name) {
+                (Some(user), _) => printable(user.login),
+                (None, Some(name)) => printable(name),
+                (None, None) => GHOST.to_owned(),
+            },
+        );
+
+        Ok(Commit {
+            id: self.oid,
+            headline: printable(self.message_headline),
+            author,
+            created: moment(&self.authored_date)?,
+            checks: self.status_check_rollup.map(|rollup| rolled(&rollup.state)),
+        })
+    }
+}
+
+fn change(actor: Option<Login>, at: &str, kind: ChangeKind) -> Result<Activity> {
+    Ok(Activity::Change(Change { actor: who(actor), at: moment(at)?, kind }))
+}
+
+fn who(login: Option<Login>) -> String {
+    login.map_or_else(|| GHOST.to_owned(), |login| printable(login.login))
+}
+
+fn rolled(state: &str) -> CheckState {
+    match state {
+        "SUCCESS" => CheckState::Passed,
+        "FAILURE" | "ERROR" => CheckState::Failed,
+        _ => CheckState::Pending,
+    }
+}
+
+fn review_state(state: &str) -> ReviewState {
+    match state {
+        "APPROVED" => ReviewState::Approved,
+        "CHANGES_REQUESTED" => ReviewState::ChangesRequested,
+        "DISMISSED" => ReviewState::Dismissed,
+        "PENDING" => ReviewState::Pending,
+        _ => ReviewState::Commented,
+    }
+}
+
+fn printable_text(text: String) -> String {
+    let harmless = |character: char| !character.is_control() || matches!(character, '\n' | '\t');
+    if text.chars().all(harmless) {
+        return text;
+    }
+
+    text.chars().filter(|character| harmless(*character)).collect()
+}

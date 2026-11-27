@@ -32,7 +32,7 @@ const NARROWEST_TITLE: u16 = 24;
 
 const REVIEW: u16 = 19;
 const SIZE: u16 = 11;
-const CHANGES: u16 = 5;
+pub(super) const CHANGES: u16 = 5;
 const COMMENTS: u16 = 5;
 const STANDING: u16 = 2 + 1 + REVIEW + 2 + SIZE + 1 + CHANGES + 2 + COMMENTS;
 
@@ -348,34 +348,41 @@ impl Listing {
         for x in area.x + MARGIN..limit {
             buffer[(x, rule)].set_symbol("─").set_style(Self::ink(self.colors.tints.gutter));
         }
-        let accent = Color::from(self.colors.accent);
-        let chosen = Style::new()
-            .bg(accent)
-            .fg(Color::from(self.colors.tints.background))
-            .add_modifier(Modifier::BOLD);
-        let mut pen = Pen { buffer, x: area.x + MARGIN, y: area.y + 2, limit };
-        for (filter, label) in FILTERS {
+        self.filters().render(Self::filters_at(area), buffer);
+    }
+
+    fn filters(&self) -> tabs::Tabs {
+        let tabs = FILTERS.iter().map(|(filter, label)| {
             let count =
-                self.counts.map_or_else(String::new, |counts| counts.of(filter).to_string());
-            if filter == self.filter {
-                pen.write(icon::CAP_LEFT, Style::new().fg(accent));
-                pen.write(" ", chosen);
-                pen.write(label, chosen);
-                if !count.is_empty() {
-                    pen.write(" ", chosen);
-                    pen.write(&count, chosen.remove_modifier(Modifier::BOLD));
-                }
-                pen.write(" ", chosen);
-                pen.write(icon::CAP_RIGHT, Style::new().fg(accent));
-            } else {
-                pen.skip(2);
-                pen.write(label, self.muted());
-                if !count.is_empty() {
-                    pen.skip(1);
-                    pen.write(&count, Self::ink(self.colors.tints.gutter));
-                }
-                pen.skip(2);
-            }
+                self.counts.map_or_else(String::new, |counts| counts.of(*filter).to_string());
+            tabs::Tab::new(*label).count(count)
+        });
+
+        tabs::Tabs { tabs: tabs.collect(), chosen: slot(self.filter), styles: self.colors.tabs() }
+    }
+
+    fn filters_at(area: Rect) -> Rect {
+        Rect {
+            x: area.x + MARGIN,
+            y: area.y + 2,
+            width: area.width.saturating_sub(2 * MARGIN),
+            height: u16::from(area.height > 2),
+        }
+    }
+
+    pub fn click(&mut self, column: u16, row: u16) {
+        if let Some(clicked) = self.filters().at(Self::filters_at(self.area), column, row) {
+            self.filter = FILTERS[clicked].0;
+            return;
+        }
+        let body = self.area.y + HEAD;
+        if row < body || !(self.area.x..self.area.right()).contains(&column) {
+            return;
+        }
+        let offset = usize::from(row - body);
+        let at = self.tab().top + offset / SPACING;
+        if offset % SPACING < 2 && at < self.tab().pull_requests.len() {
+            self.tabs[slot(self.filter)].cursor = at;
         }
     }
 
@@ -660,7 +667,7 @@ fn roomy(area: Rect) -> bool {
     area.width >= INDENT + NARROWEST_TITLE + 2 + STANDING + MARGIN
 }
 
-fn shares(added: usize, removed: usize) -> (usize, usize) {
+pub(super) fn shares(added: usize, removed: usize) -> (usize, usize) {
     let cells = usize::from(CHANGES);
     let total = added + removed;
     if total == 0 {
