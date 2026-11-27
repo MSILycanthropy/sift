@@ -68,6 +68,7 @@ enum Progress {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct Tab {
     pull_requests: Vec<PullRequest>,
+    asked: bool,
     progress: Progress,
     awaiting: bool,
     cursor: usize,
@@ -118,6 +119,7 @@ impl Listing {
                     .and_then(|known| known.standing.clone())
             });
         }
+        tab.asked = true;
         tab.progress = Progress::Loaded;
         tab.awaiting = true;
         tab.cursor = held
@@ -143,8 +145,9 @@ impl Listing {
     pub fn count(&mut self, counts: Counts) {
         self.counts = Some(counts);
         for ((filter, _), tab) in FILTERS.iter().zip(&mut self.tabs) {
-            if counts.of(*filter) == 0 && tab.progress == Progress::Loading {
-                tab.progress = Progress::Loaded;
+            if !tab.asked {
+                let empty = counts.of(*filter) == 0;
+                tab.progress = if empty { Progress::Loaded } else { Progress::Loading };
             }
         }
     }
@@ -170,9 +173,10 @@ impl Listing {
 
     pub fn fail(&mut self, filter: Filter, reason: impl Into<String>) -> Option<String> {
         let tab = &mut self.tabs[slot(filter)];
-        if tab.progress == Progress::Loaded {
+        if tab.asked && tab.progress == Progress::Loaded {
             return Some(reason.into());
         }
+        tab.asked = true;
         tab.progress = Progress::Failed(reason.into());
 
         None

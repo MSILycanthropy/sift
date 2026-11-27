@@ -10,6 +10,7 @@ use crate::command::{self, Command, LIST};
 pub enum Action {
     List(Command),
     Palette,
+    Reload,
     Quit,
 }
 
@@ -17,8 +18,8 @@ pub enum Action {
 pub const SECTIONS: [&str; 2] = ["General", LIST];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 5] =
-    ["next-pull-request", "previous-pull-request", "next-filter", "palette", "quit"];
+pub const HINTED: [&str; 6] =
+    ["next-pull-request", "previous-pull-request", "next-filter", "reload", "palette", "quit"];
 
 pub fn keymap() -> Result<Keymap<Action>> {
     use Action as A;
@@ -26,6 +27,7 @@ pub fn keymap() -> Result<Keymap<Action>> {
     let own = keymap! {
         "General" {
             "palette" => A::Palette, "Command palette", [":", "C-t"], hint: "commands";
+            "reload" => A::Reload, "Reload from GitHub", ["r", "F5"], hint: "reload";
             "quit" => A::Quit, "Quit", ["q", "ZZ", "C-c"], hint: "quit", pinned: true;
             "back" => A::Quit, "Quit, once nothing is open", ["Esc"];
         }

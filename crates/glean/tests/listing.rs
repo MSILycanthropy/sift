@@ -475,6 +475,28 @@ fn a_filter_counted_as_holding_nothing_says_so_without_being_asked_for() {
 }
 
 #[test]
+fn a_filter_counted_empty_that_later_fills_goes_back_to_waiting_for_its_rows() {
+    let mut listing = listed();
+    listing.count(counts());
+    listing.repeated(Command::NextFilter, Some(2));
+    assert!(!listing.waiting());
+
+    listing.count(Counts { review_requested: 2, ..counts() });
+    assert!(listing.waiting());
+    assert!(!listing.holds_nothing(Filter::ReviewRequested));
+}
+
+#[test]
+fn a_filter_already_answered_is_not_set_waiting_by_a_count() {
+    let mut listing = listed();
+    listing.list(Filter::Mine, Vec::new());
+    listing.run(Command::NextFilter);
+    listing.count(counts());
+
+    assert!(!listing.waiting());
+}
+
+#[test]
 fn until_the_counts_arrive_no_filter_is_taken_to_hold_nothing() {
     assert!(!listed().holds_nothing(Filter::ReviewRequested));
 }

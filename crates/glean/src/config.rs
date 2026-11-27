@@ -1,9 +1,13 @@
 //! What a person sets for Glean, and for the Sift diff inside it, from `config.toml` or a flag.
 
+use std::time::Duration;
+
 use keys::Rebindings;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Filter;
+
+const REFRESH: usize = 60;
 
 /// Glean's `config.toml`: its own settings at the top, Sift's under
 /// `[diff]` as Sift's own file holds them, and the keys of both under `[keys]`.
@@ -13,7 +17,11 @@ use crate::model::Filter;
 pub struct Config {
     #[arg(long, value_enum, help = "Which pull requests to list")]
     pub filter: Option<Listing>,
-    #[arg(long, value_name = "SECONDS", help = "How often the list refreshes, in seconds")]
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        help = "How often the list refreshes, in seconds, or 0 for never"
+    )]
     pub refresh: Option<usize>,
     #[arg(long, value_enum, help = "How the list shows a pull request's labels")]
     pub labels: Option<Labels>,
@@ -22,6 +30,15 @@ pub struct Config {
     #[arg(skip)]
     #[serde(skip_serializing_if = "Rebindings::is_empty")]
     pub keys: Rebindings,
+}
+
+impl Config {
+    pub fn refreshes(&self) -> Option<Duration> {
+        match self.refresh.unwrap_or(REFRESH) {
+            0 => None,
+            seconds => u64::try_from(seconds).ok().map(Duration::from_secs),
+        }
+    }
 }
 
 /// Which pull requests the list shows.

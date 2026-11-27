@@ -75,6 +75,7 @@ enum Message {
     Stood(glean::github::Result<Vec<(String, Standing)>>),
     Settled(Filter),
     Counted(glean::github::Result<Counts>),
+    Tick,
 }
 
 impl From<Event> for Message {
@@ -108,7 +109,10 @@ fn list(arguments: Arguments) -> Result<()> {
         Scheme::TokyoNight => Colors::default(),
     };
     let tints = colors.tints;
-    let loader = Loader { client, repository: repository.clone(), sender };
+    if let Some(interval) = config.refreshes() {
+        tick(sender.clone(), interval);
+    }
+    let mut loader = Loader { client, repository: repository.clone(), sender, flying: Vec::new() };
     loader.count();
     loader.load(filter);
     let mut listing = Listing::new(repository, filter, colors);
@@ -119,6 +123,7 @@ fn list(arguments: Arguments) -> Result<()> {
         keymap,
         pending: Pending::default(),
         notice: None,
+        reloading: false,
         tints,
     };
 
@@ -140,55 +145,89 @@ fn list(arguments: Arguments) -> Result<()> {
             session.draw(|frame| screen.draw(frame))?;
             continue;
         };
-        match message {
-            Message::Terminal(Event::Key(key)) => {
-                let shown = screen.listing.filter();
-                if screen.key(key) == Some(Action::Quit) {
-                    return Ok(());
-                }
-                let filter = screen.listing.filter();
-                if filter != shown && !screen.listing.holds_nothing(filter) {
-                    loader.load(filter);
-                }
-            }
-            Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse),
-            Message::Terminal(Event::Resize | Event::Paste(_)) => {}
-            Message::Listed(filter, Ok(page)) => {
-                screen.listing.sign(page.viewer);
-                screen.listing.list(filter, page.pull_requests);
-            }
-            Message::Listed(filter, Err(error)) => {
-                if let Some(reason) = screen.listing.fail(filter, error.to_string()) {
-                    screen.notice = Some(reason);
-                }
-            }
-            Message::Stood(Ok(standings)) => {
-                for (id, standing) in standings {
-                    screen.listing.stand(&id, &standing);
-                }
-            }
-            Message::Stood(Err(error)) | Message::Counted(Err(error)) => {
-                screen.notice = Some(error.to_string());
-            }
-            Message::Settled(filter) => screen.listing.settle(filter),
-            Message::Counted(Ok(counts)) => screen.listing.count(counts),
+        if handle(message, &mut screen, &mut loader) {
+            return Ok(());
         }
         session.draw(|frame| screen.draw(frame))?;
     }
 }
 
-/// What it takes to ask GitHub for something off the thread that draws, and
-/// hand the answer to the loop.
-#[derive(Clone)]
+fn handle(message: Message, screen: &mut Screen, loader: &mut Loader) -> bool {
+    match message {
+        Message::Terminal(Event::Key(key)) => {
+            let shown = screen.listing.filter();
+            let asked = screen.key(key);
+            let filter = screen.listing.filter();
+            match asked {
+                Some(Action::Quit) => return true,
+                Some(Action::Reload) => {
+                    loader.load(filter);
+                    loader.count();
+                    screen.reloading = true;
+                    screen.notice = Some("reloading…".to_owned());
+                }
+                _ if filter != shown && !screen.listing.holds_nothing(filter) => {
+                    loader.load(filter);
+                }
+                _ => {}
+            }
+        }
+        Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse),
+        Message::Terminal(Event::Resize | Event::Paste(_)) => {}
+        Message::Listed(filter, Ok(page)) => {
+            screen.listing.sign(page.viewer);
+            screen.listing.list(filter, page.pull_requests);
+            if screen.reloading && filter == screen.listing.filter() {
+                screen.reloading = false;
+                screen.notice = Some("reloaded".to_owned());
+            }
+        }
+        Message::Listed(filter, Err(error)) => {
+            screen.reloading = false;
+            if let Some(reason) = screen.listing.fail(filter, error.to_string()) {
+                screen.notice = Some(reason);
+            }
+        }
+        Message::Stood(Ok(standings)) => {
+            for (id, standing) in standings {
+                screen.listing.stand(&id, &standing);
+            }
+        }
+        Message::Stood(Err(error)) | Message::Counted(Err(error)) => {
+            screen.notice = Some(error.to_string());
+        }
+        Message::Settled(filter) => {
+            loader.landed(filter);
+            screen.listing.settle(filter);
+        }
+        Message::Tick => {
+            loader.load(screen.listing.filter());
+            loader.count();
+        }
+        Message::Counted(Ok(counts)) => screen.listing.count(counts),
+    }
+
+    false
+}
+
+/// What it takes to ask GitHub for something off the thread that draws and
+/// hand the answer to the loop, and which filters are being asked for now, so
+/// none is asked for twice at once.
 struct Loader {
     client: Client,
     repository: Repository,
     sender: Sender<Message>,
+    flying: Vec<Filter>,
 }
 
 impl Loader {
-    fn load(&self, filter: Filter) {
-        let Self { client, repository, sender } = self.clone();
+    fn load(&mut self, filter: Filter) {
+        if self.flying.contains(&filter) {
+            return;
+        }
+        self.flying.push(filter);
+        let (client, repository, sender) =
+            (self.client.clone(), self.repository.clone(), self.sender.clone());
         thread::Builder::new()
             .name("list".to_owned())
             .spawn(move || {
@@ -211,8 +250,13 @@ impl Loader {
             .expect("the list thread cannot fail to start");
     }
 
+    fn landed(&mut self, filter: Filter) {
+        self.flying.retain(|flying| *flying != filter);
+    }
+
     fn count(&self) {
-        let Self { client, repository, sender } = self.clone();
+        let (client, repository, sender) =
+            (self.client.clone(), self.repository.clone(), self.sender.clone());
         thread::Builder::new()
             .name("count".to_owned())
             .spawn(move || {
@@ -220,6 +264,20 @@ impl Loader {
             })
             .expect("the count thread cannot fail to start");
     }
+}
+
+fn tick(sender: Sender<Message>, interval: Duration) {
+    thread::Builder::new()
+        .name("refresh".to_owned())
+        .spawn(move || {
+            loop {
+                thread::sleep(interval);
+                if sender.send(Message::Tick).is_err() {
+                    return;
+                }
+            }
+        })
+        .expect("the refresh thread cannot fail to start");
 }
 
 /// Everything on screen: the list, the palette over it, the footer under it,
@@ -230,6 +288,7 @@ struct Screen {
     keymap: Keymap<Action>,
     pending: Pending,
     notice: Option<String>,
+    reloading: bool,
     tints: Tints,
 }
 
@@ -258,7 +317,7 @@ impl Screen {
         match action {
             Action::List(command) => self.listing.repeated(command, count),
             Action::Palette => self.palette.open("command", frame::commands(&self.keymap)),
-            Action::Quit => return Some(action),
+            Action::Reload | Action::Quit => return Some(action),
         }
 
         None

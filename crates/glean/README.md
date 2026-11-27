@@ -4,7 +4,7 @@ A terminal client for GitHub pull requests. Run it inside a repository to see
 its pull requests, and open one to review it in [Sift](../sift).
 
 Early days: `glean` opens the list of pull requests, `Tab` moves between its
-filters, and each filter shows how many it holds. Opening one in Sift is next.
+filters, and `r` reloads it. Opening one in Sift is next.
 
 ## Usage
 
@@ -31,6 +31,8 @@ rebinds any command, Glean's or Sift's:
 
 ```toml
 filter = "mine"            # what plain `glean` lists
+refresh = 60               # seconds between refreshes, or 0 for never
+labels = "dots"            # or "names", or "hidden"
 
 [diff]
 layout = "unified"

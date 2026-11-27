@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use config::Settings;
 use glean::config::{Config, Labels, Listing, sections};
@@ -37,6 +38,15 @@ fn a_misspelt_diff_setting_is_refused_with_its_line() {
         Settings::read::<Config>(&fixture("misspelt-diff.toml")).expect_err("lyout is no setting");
 
     insta::assert_snapshot!(error.to_string().replace(env!("CARGO_MANIFEST_DIR"), "[crate]"));
+}
+
+#[test]
+fn the_list_refreshes_every_minute_unless_told_how_often_or_never() {
+    let every = |refresh| Config { refresh, ..Config::default() }.refreshes();
+
+    assert_eq!(every(None), Some(Duration::from_mins(1)));
+    assert_eq!(every(Some(15)), Some(Duration::from_secs(15)));
+    assert_eq!(every(Some(0)), None);
 }
 
 #[test]
