@@ -23,6 +23,7 @@ fn opened(number: u64, title: &str, author: &str, days: i64) -> PullRequest {
     PullRequest {
         id: format!("PR_{number}"),
         number,
+        url: format!("https://github.com/MSILycanthropy/sift/pull/{number}"),
         title: title.to_owned(),
         author: author.to_owned(),
         state: State::Open,

@@ -74,6 +74,7 @@ enum Node {
 struct Found {
     id: String,
     number: u64,
+    url: String,
     title: String,
     author: Option<Login>,
     state: String,
@@ -160,6 +161,7 @@ impl Found {
         Ok(PullRequest {
             id: self.id,
             number: self.number,
+            url: printable(self.url),
             title: printable(self.title),
             author: self.author.map_or_else(|| GHOST.to_owned(), |author| author.login),
             state,

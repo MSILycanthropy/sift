@@ -11,6 +11,7 @@ pub enum Action {
     List(Command),
     Palette,
     Reload,
+    Browse,
     Quit,
 }
 
@@ -18,8 +19,15 @@ pub enum Action {
 pub const SECTIONS: [&str; 2] = ["General", LIST];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 6] =
-    ["next-pull-request", "previous-pull-request", "next-filter", "reload", "palette", "quit"];
+pub const HINTED: [&str; 7] = [
+    "next-pull-request",
+    "previous-pull-request",
+    "next-filter",
+    "open-in-browser",
+    "reload",
+    "palette",
+    "quit",
+];
 
 pub fn keymap() -> Result<Keymap<Action>> {
     use Action as A;
@@ -28,6 +36,7 @@ pub fn keymap() -> Result<Keymap<Action>> {
         "General" {
             "palette" => A::Palette, "Command palette", [":", "C-t"], hint: "commands";
             "reload" => A::Reload, "Reload from GitHub", ["r", "F5"], hint: "reload";
+            "open-in-browser" => A::Browse, "Open in the browser", ["o"], hint: "browser";
             "quit" => A::Quit, "Quit", ["q", "ZZ", "C-c"], hint: "quit", pinned: true;
             "back" => A::Quit, "Quit, once nothing is open", ["Esc"];
         }

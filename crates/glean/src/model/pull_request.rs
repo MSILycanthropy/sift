@@ -106,6 +106,7 @@ pub struct Label {
 pub struct PullRequest {
     pub id: String,
     pub number: u64,
+    pub url: String,
     pub title: String,
     pub author: String,
     pub state: State,

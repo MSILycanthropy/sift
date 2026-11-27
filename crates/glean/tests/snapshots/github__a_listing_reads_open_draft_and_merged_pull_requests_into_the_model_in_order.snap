@@ -6,6 +6,7 @@ expression: "listed(Filter::Open)"
     PullRequest {
         id: "PR_sift12",
         number: 12,
+        url: "https://github.com/MSILycanthropy/sift/pull/12",
         title: "feat(ui): annotations under a line of the diff",
         author: "octocat",
         state: Open,
@@ -43,6 +44,7 @@ expression: "listed(Filter::Open)"
     PullRequest {
         id: "PR_sift13",
         number: 13,
+        url: "https://github.com/MSILycanthropy/sift/pull/13",
         title: "wip: range selection",
         author: "ghost",
         state: Draft,
@@ -63,6 +65,7 @@ expression: "listed(Filter::Open)"
     PullRequest {
         id: "PR_sift4",
         number: 4,
+        url: "https://github.com/MSILycanthropy/sift/pull/4",
         title: "refactor!: rename quorum to sift",
         author: "octocat",
         state: Merged,

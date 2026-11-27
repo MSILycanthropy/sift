@@ -14,6 +14,7 @@ host = { path = "../host" }
 hue = { path = "../hue" }
 jiff = "1.0.3"
 keys = { path = "../keys" }
+open = "5.4.5"
 picker = { path = "../picker" }
 ratatui.workspace = true
 serde.workspace = true

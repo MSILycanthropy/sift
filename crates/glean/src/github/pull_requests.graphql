@@ -15,6 +15,7 @@ query PullRequests($owner: String!, $name: String!, $search: String!, $first: In
       ... on PullRequest {
         id
         number
+        url
         title
         author {
           login

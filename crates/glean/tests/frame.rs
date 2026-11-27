@@ -32,6 +32,7 @@ fn the_lists_keys_and_gleans_own_live_in_one_keymap() {
     assert_eq!(pressed("Esc"), Pressed::Command { command: Action::Quit, count: None });
     assert_eq!(pressed("r"), Pressed::Command { command: Action::Reload, count: None });
     assert_eq!(pressed("F5"), Pressed::Command { command: Action::Reload, count: None });
+    assert_eq!(pressed("o"), Pressed::Command { command: Action::Browse, count: None });
 }
 
 #[test]

@@ -348,10 +348,21 @@ impl Screen {
         match action {
             Action::List(command) => self.listing.repeated(command, count),
             Action::Palette => self.palette.open("command", frame::commands(&self.keymap)),
+            Action::Browse => self.browse(),
             Action::Reload | Action::Quit => return Some(action),
         }
 
         None
+    }
+
+    fn browse(&mut self) {
+        let Some(pull_request) = self.listing.selected() else {
+            return;
+        };
+        self.notice = Some(match open::that_detached(&pull_request.url) {
+            Ok(()) => format!("opened #{} in the browser", pull_request.number),
+            Err(error) => format!("could not open the browser: {error}"),
+        });
     }
 
     fn mouse(&mut self, mouse: MouseEvent) {
