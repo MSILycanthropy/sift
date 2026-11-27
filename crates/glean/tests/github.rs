@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::thread::{self, JoinHandle};
 
-use glean::github::{Client, Error, Result};
+use glean::github::{Client, Error, Page, Result};
 use glean::model::{Counts, Filter, PullRequest, Repository, Standing};
 use jiff::Timestamp;
 
@@ -80,18 +80,21 @@ fn sift() -> Repository {
 
 fn asked(filter: Filter) -> Asked {
     let (client, server) = answering(200, LISTED);
-    client.pull_requests(&sift(), filter, None).expect("the listing reads");
+    client.pull_requests(&sift(), filter, Page::ROWS, None).expect("the listing reads");
     server.join().expect("the server answers").remove(0)
 }
 
 fn listed(filter: Filter) -> Vec<PullRequest> {
     let (client, _server) = answering(200, LISTED);
-    client.pull_requests(&sift(), filter, None).expect("the listing reads").pull_requests
+    client
+        .pull_requests(&sift(), filter, Page::ROWS, None)
+        .expect("the listing reads")
+        .pull_requests
 }
 
 fn failure(status: u16, answer: impl Into<String>) -> Error {
     let (client, _server) = answering(status, answer);
-    client.pull_requests(&sift(), Filter::Open, None).expect_err("the listing fails")
+    client.pull_requests(&sift(), Filter::Open, Page::ROWS, None).expect_err("the listing fails")
 }
 
 fn standings(ids: &[&str], answer: impl Into<String>) -> Vec<Result<Vec<(String, Standing)>>> {
@@ -200,7 +203,7 @@ fn a_leap_day_in_a_leap_year_reads() {
     let leap = LISTED.replacen("2024-02-29T23:59:59Z", "2000-02-29T12:34:56Z", 1);
     let (client, _server) = answering(200, leap);
     let listed = client
-        .pull_requests(&sift(), Filter::Open, None)
+        .pull_requests(&sift(), Filter::Open, Page::ROWS, None)
         .expect("2000 is a leap year")
         .pull_requests;
     assert_eq!(
@@ -219,8 +222,10 @@ fn control_characters_in_githubs_text_never_reach_the_terminal() {
         )
         .replacen(r#""name": "ui""#, r#""name": "u\u009bi""#, 1);
     let (client, _server) = answering(200, hostile);
-    let listed =
-        client.pull_requests(&sift(), Filter::Open, None).expect("the listing reads").pull_requests;
+    let listed = client
+        .pull_requests(&sift(), Filter::Open, Page::ROWS, None)
+        .expect("the listing reads")
+        .pull_requests;
     let standings = standings(&["PR_sift12"], STANDINGS).remove(0).expect("the standing reads");
 
     assert_eq!(listed[0].title, "feat]0;pwned(ui)[2J");
@@ -265,11 +270,14 @@ fn a_null_result_with_no_reason_fails_on_its_shape() {
 #[test]
 fn a_page_with_more_after_it_asks_for_the_next_from_where_it_ended() {
     let (client, server) = answering(200, LISTED);
-    let first = client.pull_requests(&sift(), Filter::Open, None).expect("the listing reads");
+    let first =
+        client.pull_requests(&sift(), Filter::Open, Page::ROWS, None).expect("the listing reads");
     server.join().expect("the server answers");
 
     let (client, server) = answering(200, LISTED);
-    client.pull_requests(&sift(), Filter::Open, first.next.as_ref()).expect("the next page reads");
+    client
+        .pull_requests(&sift(), Filter::Open, Page::ROWS, first.next.as_ref())
+        .expect("the next page reads");
     let asked = server.join().expect("the server answers").remove(0);
 
     assert_eq!(asked.body["variables"]["after"], "Y3Vyc29yOjIw");
@@ -278,16 +286,30 @@ fn a_page_with_more_after_it_asks_for_the_next_from_where_it_ended() {
 #[test]
 fn a_listing_says_who_asked_for_it() {
     let (client, _server) = answering(200, LISTED);
-    let page = client.pull_requests(&sift(), Filter::Open, None).expect("the listing reads");
+    let page =
+        client.pull_requests(&sift(), Filter::Open, Page::ROWS, None).expect("the listing reads");
 
     assert_eq!(page.viewer, "hubot");
+}
+
+#[test]
+fn a_listing_asks_for_as_many_rows_as_it_is_told_up_to_the_most_github_gives() {
+    let rows = |rows: usize| {
+        let (client, server) = answering(200, LISTED);
+        client.pull_requests(&sift(), Filter::Open, rows, None).expect("the listing reads");
+        server.join().expect("the server answers").remove(0).body["variables"]["first"].clone()
+    };
+
+    assert_eq!(rows(60), 60);
+    assert_eq!(rows(400), Page::MOST);
 }
 
 #[test]
 fn the_last_page_has_nothing_after_it() {
     let last = LISTED.replacen(r#""hasNextPage": true"#, r#""hasNextPage": false"#, 1);
     let (client, _server) = answering(200, last);
-    let page = client.pull_requests(&sift(), Filter::Open, None).expect("the listing reads");
+    let page =
+        client.pull_requests(&sift(), Filter::Open, Page::ROWS, None).expect("the listing reads");
 
     assert_eq!(page.next, None);
 }

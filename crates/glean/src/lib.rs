@@ -5,4 +5,5 @@ pub mod config;
 pub mod frame;
 pub mod github;
 pub mod model;
+pub mod requests;
 pub mod ui;

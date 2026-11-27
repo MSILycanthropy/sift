@@ -558,6 +558,84 @@ fn a_refresh_that_fails_keeps_the_rows_and_hands_the_reason_back() {
     assert_eq!(numbers(&listing), Some(42));
 }
 
+fn many(from: u64, to: u64) -> Vec<PullRequest> {
+    (from..=to)
+        .map(|number| opened(number, &format!("Pull request {number}"), "alice", 1))
+        .collect()
+}
+
+fn paged() -> Listing {
+    let mut listing = listing();
+    listing.list(Filter::Open, many(1, 20));
+    listing.continues(Filter::Open, true);
+    listing.settle(Filter::Open);
+
+    listing
+}
+
+#[test]
+fn more_is_wanted_once_the_cursor_nears_the_end_of_a_filter_that_holds_more() {
+    let mut listing = paged();
+    assert!(!listing.wants_more());
+
+    listing.repeated(Command::Next, Some(13));
+    assert!(!listing.wants_more());
+
+    listing.run(Command::Next);
+    assert!(listing.wants_more());
+}
+
+#[test]
+fn a_filter_with_nothing_after_its_rows_never_wants_more() {
+    let mut listing = paged();
+    listing.continues(Filter::Open, false);
+    listing.run(Command::Bottom);
+
+    assert!(!listing.wants_more());
+}
+
+#[test]
+fn the_rows_still_to_come_hold_their_place_under_the_last_one() {
+    let mut listing = paged();
+    listing.run(Command::Bottom);
+    let _ = screen(&mut listing, 100, 14);
+    listing.run(Command::Bottom);
+
+    assert!(listing.waiting());
+    insta::assert_snapshot!(screen(&mut listing, 100, 17));
+}
+
+#[test]
+fn the_next_page_goes_after_the_rows_there_are_and_skips_any_already_listed() {
+    let mut listing = paged();
+    listing.run(Command::Bottom);
+    listing.extend(Filter::Open, many(19, 30));
+
+    assert_eq!(listing.listed(Filter::Open), 30);
+    assert_eq!(numbers(&listing), Some(20));
+
+    listing.run(Command::Bottom);
+    assert_eq!(numbers(&listing), Some(30));
+}
+
+#[test]
+fn the_position_is_counted_against_all_the_filter_holds_once_that_is_known() {
+    let mut listing = paged();
+    assert_eq!(listing.status(), "Open · 1/20");
+
+    listing.count(Counts { open: 43, ..counts() });
+    assert_eq!(listing.status(), "Open · 1/43");
+}
+
+#[test]
+fn a_reload_that_no_longer_lists_the_row_under_the_cursor_keeps_its_place_in_the_list() {
+    let mut listing = paged();
+    listing.repeated(Command::Next, Some(5));
+    listing.list(Filter::Open, many(40, 60));
+
+    assert_eq!(numbers(&listing), Some(45));
+}
+
 #[test]
 fn a_list_too_small_to_draw_in_does_not_panic() {
     for (width, height) in [(0, 0), (1, 1), (3, 2), (10, 4), (200, 1)] {

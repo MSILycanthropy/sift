@@ -50,6 +50,7 @@ const STRONGEST: i64 = 0x80;
 
 const LABEL_GAP: usize = 1;
 const MOST_DOTS: usize = 5;
+const NEAR_THE_END: usize = 6;
 const MOST_REVIEWERS: usize = 2;
 const YOU: &str = "you";
 const NAMES: usize = 36;
@@ -68,6 +69,7 @@ enum Progress {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct Tab {
     pull_requests: Vec<PullRequest>,
+    more: bool,
     asked: bool,
     progress: Progress,
     awaiting: bool,
@@ -124,7 +126,31 @@ impl Listing {
         tab.awaiting = true;
         tab.cursor = held
             .and_then(|id| tab.pull_requests.iter().position(|listed| listed.id == id))
-            .unwrap_or(0);
+            .unwrap_or_else(|| tab.cursor.min(tab.pull_requests.len().saturating_sub(1)));
+    }
+
+    pub fn extend(&mut self, filter: Filter, pull_requests: Vec<PullRequest>) {
+        let tab = &mut self.tabs[slot(filter)];
+        for pull_request in pull_requests {
+            if !tab.pull_requests.iter().any(|listed| listed.id == pull_request.id) {
+                tab.pull_requests.push(pull_request);
+            }
+        }
+        tab.awaiting = true;
+    }
+
+    pub fn continues(&mut self, filter: Filter, more: bool) {
+        self.tabs[slot(filter)].more = more;
+    }
+
+    pub fn wants_more(&self) -> bool {
+        let tab = self.tab();
+
+        tab.more && tab.cursor + NEAR_THE_END >= tab.pull_requests.len()
+    }
+
+    pub fn listed(&self, filter: Filter) -> usize {
+        self.tabs[slot(filter)].pull_requests.len()
     }
 
     pub fn stand(&mut self, id: &str, standing: &Standing) {
@@ -166,7 +192,11 @@ impl Listing {
             Progress::Loading => true,
             Progress::Failed(_) => false,
             Progress::Loaded => {
-                tab.awaiting && tab.pull_requests.iter().any(|listed| listed.standing.is_none())
+                let ending = tab.more && tab.top + self.visible >= tab.pull_requests.len();
+                let standing = tab.awaiting
+                    && tab.pull_requests.iter().any(|listed| listed.standing.is_none());
+
+                ending || standing
             }
         }
     }
@@ -207,7 +237,10 @@ impl Listing {
             return filter.to_owned();
         }
 
-        format!("{filter} · {}/{}", tab.cursor + 1, tab.pull_requests.len())
+        let listed = tab.pull_requests.len();
+        let held = self.counts.map_or(listed, |counts| counts.of(self.filter).max(listed));
+
+        format!("{filter} · {}/{held}", tab.cursor + 1)
     }
 
     pub fn run(&mut self, command: Command) {
@@ -249,11 +282,12 @@ impl Listing {
     fn follow(&mut self) {
         let visible = self.visible;
         let tab = &mut self.tabs[slot(self.filter)];
+        let coming = usize::from(tab.more && tab.cursor + 1 == tab.pull_requests.len());
         if tab.cursor < tab.top {
             tab.top = tab.cursor;
         }
-        if tab.cursor >= tab.top + visible {
-            tab.top = tab.cursor + 1 - visible;
+        if tab.cursor + coming >= tab.top + visible {
+            tab.top = tab.cursor + coming + 1 - visible;
         }
     }
 
@@ -370,6 +404,12 @@ impl Listing {
             let height = area.bottom().saturating_sub(y).min(2);
             let row = Rect { y, height, ..area };
             self.row(pull_request, index == tab.cursor, row, buffer);
+        }
+        let drawn = tab.pull_requests.len().saturating_sub(tab.top) * SPACING;
+        let after = u16::try_from(drawn).unwrap_or(u16::MAX);
+        if tab.more && after < area.height {
+            let rest = Rect { y: area.y + after, height: area.height - after, ..area };
+            self.skeleton(rest, buffer);
         }
         self.scrollbar(area, buffer);
     }

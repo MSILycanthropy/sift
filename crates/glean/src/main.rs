@@ -10,6 +10,7 @@ use glean::config::Config;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
 use glean::model::{Counts, Filter, Repository, Standing};
+use glean::requests::{Request, Requests};
 use glean::ui::{Colors, Listing};
 use hints::Footer;
 use host::{Event, Session};
@@ -71,7 +72,7 @@ const FRAME: Duration = Duration::from_millis(16);
 /// Everything the loop wakes for.
 enum Message {
     Terminal(Event),
-    Listed(Filter, glean::github::Result<Page>),
+    Listed(Request, glean::github::Result<Page>),
     Stood(glean::github::Result<Vec<(String, Standing)>>),
     Settled(Filter),
     Counted(glean::github::Result<Counts>),
@@ -112,9 +113,10 @@ fn list(arguments: Arguments) -> Result<()> {
     if let Some(interval) = config.refreshes() {
         tick(sender.clone(), interval);
     }
-    let mut loader = Loader { client, repository: repository.clone(), sender, flying: Vec::new() };
+    let requests = Requests::default();
+    let mut loader = Loader { client, repository: repository.clone(), sender, requests };
     loader.count();
-    loader.load(filter);
+    loader.refresh(filter, 0);
     let mut listing = Listing::new(repository, filter, colors);
     listing.label(config.labels.unwrap_or_default());
     let mut screen = Screen {
@@ -158,33 +160,41 @@ fn handle(message: Message, screen: &mut Screen, loader: &mut Loader) -> bool {
             let shown = screen.listing.filter();
             let asked = screen.key(key);
             let filter = screen.listing.filter();
+            let listed = screen.listing.listed(filter);
             match asked {
                 Some(Action::Quit) => return true,
                 Some(Action::Reload) => {
-                    loader.load(filter);
+                    loader.reload(filter, listed);
                     loader.count();
                     screen.reloading = true;
                     screen.notice = Some("reloading…".to_owned());
                 }
                 _ if filter != shown && !screen.listing.holds_nothing(filter) => {
-                    loader.load(filter);
+                    loader.refresh(filter, listed);
                 }
                 _ => {}
             }
         }
         Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse),
         Message::Terminal(Event::Resize | Event::Paste(_)) => {}
-        Message::Listed(filter, Ok(page)) => {
+        Message::Listed(request, Ok(page)) => {
+            let filter = request.filter;
+            loader.requests.listed(filter, page.next.clone());
             screen.listing.sign(page.viewer);
-            screen.listing.list(filter, page.pull_requests);
-            if screen.reloading && filter == screen.listing.filter() {
-                screen.reloading = false;
-                screen.notice = Some("reloaded".to_owned());
+            screen.listing.continues(filter, page.next.is_some());
+            if request.after.is_some() {
+                screen.listing.extend(filter, page.pull_requests);
+            } else {
+                screen.listing.list(filter, page.pull_requests);
+                if screen.reloading && filter == screen.listing.filter() {
+                    screen.reloading = false;
+                    screen.notice = Some("reloaded".to_owned());
+                }
             }
         }
-        Message::Listed(filter, Err(error)) => {
+        Message::Listed(request, Err(error)) => {
             screen.reloading = false;
-            if let Some(reason) = screen.listing.fail(filter, error.to_string()) {
+            if let Some(reason) = screen.listing.fail(request.filter, error.to_string()) {
                 screen.notice = Some(reason);
             }
         }
@@ -200,44 +210,69 @@ fn handle(message: Message, screen: &mut Screen, loader: &mut Loader) -> bool {
             loader.landed(filter);
             screen.listing.settle(filter);
         }
+        Message::Counted(Ok(counts)) => screen.listing.count(counts),
         Message::Tick => {
-            loader.load(screen.listing.filter());
+            let filter = screen.listing.filter();
+            loader.refresh(filter, screen.listing.listed(filter));
             loader.count();
         }
-        Message::Counted(Ok(counts)) => screen.listing.count(counts),
+    }
+    if screen.listing.wants_more() {
+        loader.more(screen.listing.filter());
     }
 
     false
 }
 
 /// What it takes to ask GitHub for something off the thread that draws and
-/// hand the answer to the loop, and which filters are being asked for now, so
-/// none is asked for twice at once.
+/// hand the answer to the loop, and what is being asked for now.
 struct Loader {
     client: Client,
     repository: Repository,
     sender: Sender<Message>,
-    flying: Vec<Filter>,
+    requests: Requests,
 }
 
 impl Loader {
-    fn load(&mut self, filter: Filter) {
-        if self.flying.contains(&filter) {
-            return;
+    fn refresh(&mut self, filter: Filter, listed: usize) {
+        if let Some(request) = self.requests.refresh(filter, listed) {
+            self.send(request);
         }
-        self.flying.push(filter);
+    }
+
+    fn reload(&mut self, filter: Filter, listed: usize) {
+        if let Some(request) = self.requests.reload(filter, listed) {
+            self.send(request);
+        }
+    }
+
+    fn more(&mut self, filter: Filter) {
+        if let Some(request) = self.requests.more(filter) {
+            self.send(request);
+        }
+    }
+
+    fn landed(&mut self, filter: Filter) {
+        if let Some(request) = self.requests.landed(filter) {
+            self.send(request);
+        }
+    }
+
+    fn send(&self, request: Request) {
         let (client, repository, sender) =
             (self.client.clone(), self.repository.clone(), self.sender.clone());
         thread::Builder::new()
             .name("list".to_owned())
             .spawn(move || {
-                let listed = client.pull_requests(&repository, filter, None);
+                let filter = request.filter;
+                let listed =
+                    client.pull_requests(&repository, filter, request.rows, request.after.as_ref());
                 let ids: Vec<String> = listed
                     .iter()
                     .flat_map(|page| &page.pull_requests)
                     .map(|pull_request| pull_request.id.clone())
                     .collect();
-                if sender.send(Message::Listed(filter, listed)).is_err() {
+                if sender.send(Message::Listed(request, listed)).is_err() {
                     return;
                 }
                 for answer in client.standings(&ids) {
@@ -248,10 +283,6 @@ impl Loader {
                 let _ = sender.send(Message::Settled(filter));
             })
             .expect("the list thread cannot fail to start");
-    }
-
-    fn landed(&mut self, filter: Filter) {
-        self.flying.retain(|flying| *flying != filter);
     }
 
     fn count(&self) {

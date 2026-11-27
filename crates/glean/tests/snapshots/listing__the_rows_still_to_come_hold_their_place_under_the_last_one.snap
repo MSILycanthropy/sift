@@ -1,0 +1,21 @@
+---
+source: crates/glean/tests/listing.rs
+expression: "screen(&mut listing, 100, 17)"
+---
+   MSILycanthropy/sift                                                            20 pull requests
+
+  Open   Mine    Review requested    Drafts    Closed
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Pull request 19
+     #19 opened yesterday by alice   branch-19 → main
+
+ ▌  Pull request 20
+ ▌   #20 opened yesterday by alice   branch-20 → main
+
+   ▅ ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅        ▅  ▅▅▅▅▅▅▅▅▅▅▅▅▅▅          ▅▅▅▅▅▅▅▅ ▅▅▅▅▅
+     ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅
+
+   ▅ ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅  ▅  ▅▅▅▅▅▅▅▅▅▅▅▅▅▅          ▅▅▅▅▅▅▅▅ ▅▅▅▅▅
+     ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅
+                                                                                                   ▐

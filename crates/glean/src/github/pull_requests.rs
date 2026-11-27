@@ -7,7 +7,6 @@ use crate::model::{Branch, Filter, Label, PullRequest, Repository, State};
 
 const QUERY: &str = include_str!("pull_requests.graphql");
 
-const PAGE: usize = 20;
 const GHOST: &str = "ghost";
 
 /// Where the next page of a listing starts. Only GitHub can make one.
@@ -21,6 +20,11 @@ pub struct Page {
     pub pull_requests: Vec<PullRequest>,
     pub viewer: String,
     pub next: Option<Cursor>,
+}
+
+impl Page {
+    pub const ROWS: usize = 20;
+    pub const MOST: usize = 100;
 }
 
 #[derive(Serialize)]
@@ -106,23 +110,18 @@ impl Client {
         &self,
         repository: &Repository,
         filter: Filter,
+        rows: usize,
         after: Option<&Cursor>,
     ) -> Result<Page> {
-        read(self.query(QUERY, variables(repository, filter, after))?)
-    }
-}
+        let variables = Variables {
+            owner: repository.owner.clone(),
+            name: repository.name.clone(),
+            search: format!("{} sort:updated-desc", search(repository, filter)),
+            first: rows.clamp(1, Page::MOST),
+            after: after.map(|cursor| cursor.0.as_str()),
+        };
 
-fn variables<'cursor>(
-    repository: &Repository,
-    filter: Filter,
-    after: Option<&'cursor Cursor>,
-) -> Variables<'cursor> {
-    Variables {
-        owner: repository.owner.clone(),
-        name: repository.name.clone(),
-        search: format!("{} sort:updated-desc", search(repository, filter)),
-        first: PAGE,
-        after: after.map(|cursor| cursor.0.as_str()),
+        read(self.query(QUERY, variables)?)
     }
 }
 
