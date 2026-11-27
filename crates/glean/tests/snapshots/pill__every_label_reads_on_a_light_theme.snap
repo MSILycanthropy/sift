@@ -1,0 +1,12 @@
+---
+source: crates/glean/tests/pill.rs
+expression: table(DAY)
+---
+bug               #d73a4a  ground #f6d4d7  ink #b62a3b   4.53:1
+enhancement       #a2eeef  ground #dff7f7  ink #2c797b   4.55:1
+good first issue  #7057ff  ground #e0daff  ink #6433ff   4.52:1
+help wanted       #008672  ground #c7e4e0  ink #006f5f   4.54:1
+question          #fbca04  ground #fcf1c7  ink #866b00   4.50:1
+blue              #1d76db  ground #cde1f7  ink #1262bb   4.50:1
+black             #000000  ground #dedede  ink #000000  15.61:1
+white             #ffffff  ground #f3f3f3  ink #6f6f6f   4.53:1

@@ -2,7 +2,8 @@
 
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
-use std::time::SystemTime;
+
+use jiff::Timestamp;
 
 use sift::diff::Side;
 
@@ -11,7 +12,7 @@ pub struct Comment {
     pub id: String,
     pub author: String,
     pub body: String,
-    pub created: SystemTime,
+    pub created: Timestamp,
     pub edited: bool,
     pub pending: bool,
 }
@@ -52,7 +53,7 @@ pub struct Review {
     pub author: String,
     pub state: ReviewState,
     pub body: String,
-    pub submitted: Option<SystemTime>,
+    pub submitted: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -60,14 +61,14 @@ pub struct Commit {
     pub id: String,
     pub headline: String,
     pub author: String,
-    pub created: SystemTime,
+    pub created: Timestamp,
 }
 
 /// Something done to the pull request itself, rather than said on it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Change {
     pub actor: String,
-    pub at: SystemTime,
+    pub at: Timestamp,
     pub kind: ChangeKind,
 }
 

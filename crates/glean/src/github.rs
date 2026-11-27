@@ -3,10 +3,12 @@
 mod client;
 mod pull_requests;
 mod standings;
-mod timestamp;
 
 pub use client::Client;
 pub use pull_requests::{Cursor, Page};
+
+use hue::Rgb;
+use jiff::Timestamp;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -20,6 +22,8 @@ pub enum Error {
     NotFound(String),
     #[error("GitHub: {0}")]
     Query(String),
+    #[error("GitHub sent a colour Glean cannot read: {0}")]
+    Colour(String),
     #[error("GitHub sent a timestamp Glean cannot read: {0}")]
     Timestamp(String),
     #[error("GitHub's answer did not have the expected shape: {0}")]
@@ -35,6 +39,19 @@ impl From<ureq::Error> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+fn moment(text: &str) -> Result<Timestamp> {
+    text.parse().map_err(|_| Error::Timestamp(text.to_owned()))
+}
+
+fn colour(hex: &str) -> Result<Rgb> {
+    let channel =
+        |at: usize| hex.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+    match (hex.len(), channel(0), channel(2), channel(4)) {
+        (6, Some(red), Some(green), Some(blue)) => Ok(Rgb::new(red, green, blue)),
+        _ => Err(Error::Colour(hex.to_owned())),
+    }
+}
 
 fn printable(text: String) -> String {
     if text.chars().any(char::is_control) {

@@ -9,11 +9,14 @@ use crate::model::Filter;
 /// `[diff]` as Sift's own file holds them, and the keys of both under `[keys]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, clap::Args)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+#[group(id = "glean")]
 pub struct Config {
     #[arg(long, value_enum, help = "Which pull requests to list")]
     pub filter: Option<Listing>,
     #[arg(long, value_name = "SECONDS", help = "How often the list refreshes, in seconds")]
     pub refresh: Option<usize>,
+    #[arg(long, value_enum, help = "How the list shows a pull request's labels")]
+    pub labels: Option<Labels>,
     #[arg(skip)]
     pub diff: sift::config::Config,
     #[arg(skip)]
@@ -33,6 +36,19 @@ pub enum Listing {
     ReviewRequested,
     Drafts,
     Closed,
+}
+
+/// How the list shows labels: a dot of each one's colour with the names
+/// under the cursor alone, the names on every row, or not at all.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, clap::ValueEnum,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Labels {
+    #[default]
+    Dots,
+    Names,
+    Hidden,
 }
 
 impl From<Listing> for Filter {

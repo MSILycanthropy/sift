@@ -1,0 +1,11 @@
+---
+source: crates/glean/tests/listing.rs
+expression: "screen(&mut listing(), 60, 7)"
+---
+   MSILycanthropy/sift
+
+  Open   Mine    Review requested    Drafts    Closed
+ ──────────────────────────────────────────────────────────
+
+   ▅ ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅
+     ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅

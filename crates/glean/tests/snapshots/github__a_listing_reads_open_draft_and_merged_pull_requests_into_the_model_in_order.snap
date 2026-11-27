@@ -1,5 +1,5 @@
 ---
-source: tests/github.rs
+source: crates/glean/tests/github.rs
 expression: "listed(Filter::Open)"
 ---
 [
@@ -17,17 +17,25 @@ expression: "listed(Filter::Open)"
             name: "annotations",
             commit: "2222222222222222222222222222222222222222",
         },
-        created: SystemTime {
-            tv_sec: 1795161600,
-            tv_nsec: 0,
-        },
-        updated: SystemTime {
-            tv_sec: 1795547223,
-            tv_nsec: 0,
-        },
+        created: 2026-11-20T08:00:00Z,
+        updated: 2026-11-24T19:07:03Z,
         labels: [
-            "ui",
-            "feature",
+            Label {
+                name: "ui",
+                color: Rgb {
+                    red: 29,
+                    green: 118,
+                    blue: 219,
+                },
+            },
+            Label {
+                name: "feature",
+                color: Rgb {
+                    red: 162,
+                    green: 238,
+                    blue: 239,
+                },
+            },
         ],
         comments: 3,
         standing: None,
@@ -46,14 +54,8 @@ expression: "listed(Filter::Open)"
             name: "range",
             commit: "3333333333333333333333333333333333333333",
         },
-        created: SystemTime {
-            tv_sec: 1709251199,
-            tv_nsec: 0,
-        },
-        updated: SystemTime {
-            tv_sec: 1795602600,
-            tv_nsec: 0,
-        },
+        created: 2024-02-29T23:59:59Z,
+        updated: 2026-11-25T10:30:00Z,
         labels: [],
         comments: 0,
         standing: None,
@@ -72,14 +74,8 @@ expression: "listed(Filter::Open)"
             name: "rename-to-sift",
             commit: "5555555555555555555555555555555555555555",
         },
-        created: SystemTime {
-            tv_sec: 1795547223,
-            tv_nsec: 0,
-        },
-        updated: SystemTime {
-            tv_sec: 1795547223,
-            tv_nsec: 0,
-        },
+        created: 2026-11-24T19:07:03Z,
+        updated: 2026-11-24T19:07:03Z,
         labels: [],
         comments: 1,
         standing: None,

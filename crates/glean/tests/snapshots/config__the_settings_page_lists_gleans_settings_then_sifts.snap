@@ -1,5 +1,5 @@
 ---
-source: tests/config.rs
+source: crates/glean/tests/config.rs
 expression: screen
 ---
   Settings   Keys
@@ -7,6 +7,7 @@ expression: screen
  Glean ──────────────────────────────────────────────────────────────────────────────────────────────────────
    filter         ‹ open ›
    refresh        60
+   labels         dots
 
  Diff ───────────────────────────────────────────────────────────────────────────────────────────────────────
    layout         side-by-side
@@ -20,7 +21,6 @@ expression: screen
    emphasis       words
    theme          terminal
    syntax-theme   default
-
 
 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────

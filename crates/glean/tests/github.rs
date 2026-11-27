@@ -3,10 +3,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime};
 
 use glean::github::{Client, Error, Result};
 use glean::model::{Filter, PullRequest, Repository, Standing};
+use jiff::Timestamp;
 
 const LISTED: &str = include_str!("fixtures/pull_requests.json");
 const STANDINGS: &str = include_str!("fixtures/standings.json");
@@ -187,7 +187,7 @@ fn a_timestamp_that_names_no_real_moment_is_refused() {
         "2026-04-31T00:00:00Z",
         "1900-02-29T00:00:00Z",
         "2026-11-25T24:00:00Z",
-        "2026-11-25 10:30:00Z",
+        "the day before yesterday",
     ] {
         let failed = failure(200, LISTED.replacen("2024-02-29T23:59:59Z", broken, 1));
         assert!(matches!(failed, Error::Timestamp(ref text) if text == broken), "{broken}");
@@ -202,7 +202,10 @@ fn a_leap_day_in_a_leap_year_reads() {
         .pull_requests(&sift(), Filter::Open, None)
         .expect("2000 is a leap year")
         .pull_requests;
-    assert_eq!(listed[1].created, SystemTime::UNIX_EPOCH + Duration::from_secs(951_827_696));
+    assert_eq!(
+        listed[1].created,
+        Timestamp::from_second(951_827_696).expect("a moment jiff can hold")
+    );
 }
 
 #[test]
@@ -220,7 +223,8 @@ fn control_characters_in_githubs_text_never_reach_the_terminal() {
     let standings = standings(&["PR_sift12"], STANDINGS).remove(0).expect("the standing reads");
 
     assert_eq!(listed[0].title, "feat]0;pwned(ui)[2J");
-    assert_eq!(listed[0].labels, ["ui", "feature"]);
+    let labels: Vec<&str> = listed[0].labels.iter().map(|label| label.name.as_str()).collect();
+    assert_eq!(labels, ["ui", "feature"]);
     assert_eq!(standings[0].1.requested_reviewers, ["hubot", "reviewers"]);
 }
 

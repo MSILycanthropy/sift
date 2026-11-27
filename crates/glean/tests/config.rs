@@ -4,7 +4,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use config::Settings;
-use glean::config::{Config, Listing, sections};
+use glean::config::{Config, Labels, Listing, sections};
 use keys::Sequence;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -44,6 +44,7 @@ fn the_settings_page_lists_gleans_settings_then_sifts() {
     let effective = Config {
         filter: Some(Listing::Open),
         refresh: Some(60),
+        labels: Some(Labels::Dots),
         diff: sift::config::Config::default().resolved(),
         ..Config::default()
     };

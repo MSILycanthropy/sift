@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::github::{Client, Result, printable, timestamp};
-use crate::model::{Branch, Filter, PullRequest, Repository, State};
+use crate::github::{Client, Result, colour, moment, printable};
+use crate::model::{Branch, Filter, Label, PullRequest, Repository, State};
 
 const QUERY: &str = include_str!("pull_requests.graphql");
 
@@ -78,7 +78,7 @@ struct Found {
     created_at: String,
     updated_at: String,
     comments: Count,
-    labels: Nodes<Label>,
+    labels: Nodes<Tag>,
 }
 
 #[derive(Deserialize)]
@@ -93,8 +93,9 @@ struct Count {
 }
 
 #[derive(Deserialize)]
-struct Label {
+struct Tag {
     name: String,
+    color: String,
 }
 
 impl Client {
@@ -155,6 +156,13 @@ impl Found {
             _ => State::Open,
         };
 
+        let labels = self
+            .labels
+            .nodes
+            .into_iter()
+            .map(|label| Ok(Label { name: printable(label.name), color: colour(&label.color)? }))
+            .collect::<Result<_>>()?;
+
         Ok(PullRequest {
             id: self.id,
             number: self.number,
@@ -163,9 +171,9 @@ impl Found {
             state,
             base: Branch { name: self.base_ref_name, commit: self.base_ref_oid },
             head: Branch { name: self.head_ref_name, commit: self.head_ref_oid },
-            created: timestamp::parse(&self.created_at)?,
-            updated: timestamp::parse(&self.updated_at)?,
-            labels: self.labels.nodes.into_iter().map(|label| printable(label.name)).collect(),
+            created: moment(&self.created_at)?,
+            updated: moment(&self.updated_at)?,
+            labels,
             comments: self.comments.total_count,
             standing: None,
         })

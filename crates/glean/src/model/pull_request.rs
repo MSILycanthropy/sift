@@ -1,7 +1,9 @@
 //! A pull request: the row it gets in a list, and everything loaded when it is opened.
 
 use std::path::PathBuf;
-use std::time::SystemTime;
+
+use hue::Rgb;
+use jiff::Timestamp;
 
 use crate::model::{Activity, Check, CheckState, Thread};
 
@@ -69,6 +71,13 @@ pub struct Branch {
     pub commit: String,
 }
 
+/// A label, and the colour its repository gave it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Label {
+    pub name: String,
+    pub color: Rgb,
+}
+
 /// A pull request as a list shows it. Its standing is slow for a forge to work
 /// out, so it arrives after the row, and is `None` until then.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -80,9 +89,9 @@ pub struct PullRequest {
     pub state: State,
     pub base: Branch,
     pub head: Branch,
-    pub created: SystemTime,
-    pub updated: SystemTime,
-    pub labels: Vec<String>,
+    pub created: Timestamp,
+    pub updated: Timestamp,
+    pub labels: Vec<Label>,
     pub comments: usize,
     pub standing: Option<Standing>,
 }

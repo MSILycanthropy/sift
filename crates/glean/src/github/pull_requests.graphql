@@ -30,6 +30,7 @@ query PullRequests($owner: String!, $name: String!, $search: String!, $first: In
         labels(first: 20) {
           nodes {
             name
+            color
           }
         }
       }

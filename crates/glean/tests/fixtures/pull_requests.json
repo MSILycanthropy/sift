@@ -19,7 +19,7 @@
           "createdAt": "2026-11-20T08:00:00Z",
           "updatedAt": "2026-11-24T19:07:03Z",
           "comments": { "totalCount": 3 },
-          "labels": { "nodes": [{ "name": "ui" }, { "name": "feature" }] }
+          "labels": { "nodes": [{ "name": "ui", "color": "1d76db" }, { "name": "feature", "color": "a2eeef" }] }
         },
         {
           "__typename": "Issue"
