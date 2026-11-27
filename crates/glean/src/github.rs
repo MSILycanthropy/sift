@@ -32,11 +32,11 @@ pub enum Error {
     #[error("GitHub's answer did not have the expected shape: {0}")]
     Decode(#[from] serde_json::Error),
     #[error(transparent)]
-    Http(Box<ureq::Error>),
+    Http(Box<reqwest::Error>),
 }
 
-impl From<ureq::Error> for Error {
-    fn from(error: ureq::Error) -> Self {
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
         Self::Http(Box::new(error))
     }
 }

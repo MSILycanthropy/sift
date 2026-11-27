@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::github::{Error, Result};
 
 const ENDPOINT: &str = "https://api.github.com/graphql";
+const USER_AGENT: &str = "glean";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const TOKEN_VARIABLES: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 
@@ -17,7 +18,7 @@ const TOKEN_VARIABLES: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 /// until GitHub answers, so callers run it off the thread that draws.
 #[derive(Clone)]
 pub struct Client {
-    agent: ureq::Agent,
+    agent: reqwest::blocking::Client,
     endpoint: String,
     token: String,
 }
@@ -49,12 +50,16 @@ struct Problem {
 }
 
 impl Client {
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the client is built with its TLS, and nothing else in its making can fail"
+    )]
     pub fn at(endpoint: impl Into<String>, token: String) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .http_status_as_error(false)
+        let agent = reqwest::blocking::Client::builder()
+            .timeout(TIMEOUT)
+            .user_agent(USER_AGENT)
             .build()
-            .into();
+            .expect("the HTTP client starts with the TLS it was built with");
 
         Self { agent, endpoint: endpoint.into(), token }
     }
@@ -68,14 +73,14 @@ impl Client {
         query: &str,
         variables: Variables,
     ) -> Result<Data> {
-        let mut response = self
+        let response = self
             .agent
             .post(&self.endpoint)
-            .header("Authorization", format!("bearer {}", self.token))
-            .header("User-Agent", "glean")
-            .send_json(Request { query, variables })?;
+            .bearer_auth(&self.token)
+            .json(&Request { query, variables })
+            .send()?;
         let status = response.status().as_u16();
-        let body = response.body_mut().read_to_string()?;
+        let body = response.text()?;
 
         match status {
             200 => {}

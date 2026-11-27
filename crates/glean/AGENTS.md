@@ -22,7 +22,7 @@ footer, the palette, quitting) is Glean's own, built from `hints`, `picker` and
 workspace's dependencies, so their types line up.
 
 `src/github` is the only module that knows about HTTP, GraphQL or GitHub's
-JSON. GitHub is reached over its GraphQL API directly with `ureq`, not by
+JSON. GitHub is reached over its GraphQL API directly with `reqwest`, not by
 running `gh`; the one thing taken from `gh` is the token, from `gh auth token`.
 Calls block, so they run off the thread that draws and hand their results to
 the loop over a channel, the way Sift's watcher does. Each query is a

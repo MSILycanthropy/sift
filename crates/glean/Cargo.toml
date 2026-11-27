@@ -17,12 +17,12 @@ keys = { path = "../keys" }
 open = "5.4.5"
 picker = { path = "../picker" }
 ratatui.workspace = true
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "json", "rustls"] }
 serde.workspace = true
 serde_json = "1.0.154"
 settings = { path = "../settings" }
 sift = { path = "../sift" }
 thiserror.workspace = true
-ureq = { version = "3.5.2", features = ["json"] }
 
 [dev-dependencies]
 insta.workspace = true
