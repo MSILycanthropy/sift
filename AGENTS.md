@@ -16,6 +16,8 @@ crates they share:
   key hints on the right, read from a key map or given by hand.
 - `crates/picker` — a box to type in over a list to pick from, for commands,
   files, or anything else a program can name.
+- `crates/tabs` — a row of tabs: one chosen, each with a count, and which one a
+  click landed on.
 - `crates/settings` — a settings page any of them can show: every setting and
   every key, changed in place and handed back for the program to apply.
 
