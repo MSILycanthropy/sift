@@ -2,11 +2,11 @@
 source: crates/glean/tests/pill.rs
 expression: table(NIGHT)
 ---
-bug               #d73a4a  ground #44222e  ink #f2656b   4.52:1
-enhancement       #a2eeef  ground #2d454e  ink #a2eeef   7.72:1
-good first issue  #7057ff  ground #2d2856  ink #8c87ff   4.53:1
-help wanted       #008672  ground #143337  ink #00a990   4.54:1
-question          #fbca04  ground #493f1e  ink #fbca04   6.73:1
-blue              #1d76db  ground #1b2f4e  ink #4997f7   4.51:1
-black             #000000  ground #2c2c35  ink #939393   4.50:1
-white             #ffffff  ground #404149  ink #ffffff  10.14:1
+bug               #d73a4a  ground #43212d  ink #f26269   4.50:1
+enhancement       #a2eeef  ground #2c454e  ink #a2eeef   7.74:1
+good first issue  #7057ff  ground #2c2855  ink #8c86ff   4.52:1
+help wanted       #008672  ground #143236  ink #00a88f   4.55:1
+question          #fbca04  ground #483f1e  ink #fbca04   6.76:1
+blue              #1d76db  ground #1a2e4d  ink #4796f7   4.52:1
+black             #000000  ground #2b2c34  ink #939393   4.52:1
+white             #ffffff  ground #3f4049  ink #ffffff  10.29:1

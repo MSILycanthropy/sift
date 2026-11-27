@@ -1,13 +1,12 @@
 ---
-source: tests/theme.rs
-assertion_line: 97
+source: crates/sift/tests/theme.rs
 expression: listed(DARK.tints())
 ---
       background  #1a1b26
       foreground  #c0caf5
           gutter  #3b3e4f
           filler  #15151e
-           muted  #5c6178
+           muted  #61667f
        attention  #e0af68
            added  #2d3530
   added emphasis  #495b3e

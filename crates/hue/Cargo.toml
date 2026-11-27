@@ -7,6 +7,7 @@ license.workspace = true
 description = "The colours a terminal reports of its own theme."
 
 [dependencies]
+palette.workspace = true
 ratatui.workspace = true
 rustix = { version = "1.1.4", features = ["termios"] }
 thiserror.workspace = true

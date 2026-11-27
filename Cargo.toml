@@ -13,6 +13,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 clap = { version = "4.6.6", features = ["derive"] }
 insta = "1.48.0"
+palette = { version = "0.7.7", default-features = false, features = ["std"] }
 ratatui = "0.30"
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2"

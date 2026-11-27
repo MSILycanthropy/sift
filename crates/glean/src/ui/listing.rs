@@ -401,7 +401,7 @@ impl Listing {
     }
 
     fn pill(&self, color: Rgb) -> Pill {
-        Pill::of(color, self.colors.tints.background, self.colors.tints.foreground)
+        Pill::of(color, self.colors.tints.background)
     }
 
     fn awaited(&self, x: u16, y: u16, buffer: &mut Buffer) {

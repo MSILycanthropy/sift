@@ -5,5 +5,5 @@ mod rgb;
 mod terminal;
 
 pub use palette::{Ansi, Palette, Slot};
-pub use rgb::Rgb;
+pub use rgb::{Contrast, Rgb};
 pub use terminal::{Error, Query, Result};

@@ -1,6 +1,6 @@
 //! The colours Sift draws with: tints for rows and chrome, and a syntax theme for code.
 
-use hue::{Ansi, Palette, Rgb, Slot};
+use hue::{Ansi, Contrast, Palette, Rgb, Slot};
 use ratatui::style::{Color, Modifier, Style};
 
 use crate::syntax::Syntax;
@@ -29,10 +29,8 @@ const CURSOR_MIX: u8 = 0x1c;
 /// How strongly a derived line tint leans from the background toward its accent, out of 255.
 const LINE_MIX: u8 = 0x26;
 
-/// How far derived muted text and gutter lean from the background toward the
-/// foreground, out of 255. A light background needs more to stay legible.
-const MUTED_MIX: u8 = 0x66;
-const LIGHT_MUTED_MIX: u8 = 0xa0;
+/// How far a derived gutter leans from the background toward the foreground,
+/// out of 255.
 const GUTTER_MIX: u8 = 0x33;
 
 /// How far a derived filler darkens the background, out of 255, and how far it
@@ -162,7 +160,7 @@ impl TerminalColors {
         Some(Self { background, foreground, red, green, yellow })
     }
 
-    pub const fn tints(&self) -> Tints {
+    pub fn tints(&self) -> Tints {
         let background = self.background;
         let added = background.blend(self.green, LINE_MIX);
         let removed = background.blend(self.red, LINE_MIX);
@@ -175,8 +173,6 @@ impl TerminalColors {
         } else {
             background.blend(BLACK, FILLER_SHADE)
         };
-        let muted = if light { LIGHT_MUTED_MIX } else { MUTED_MIX };
-
         Tints {
             added,
             removed,
@@ -186,7 +182,7 @@ impl TerminalColors {
             foreground: self.foreground,
             gutter: background.blend(self.foreground, GUTTER_MIX),
             filler,
-            muted: background.blend(self.foreground, muted),
+            muted: self.foreground.faded(background, Contrast::Large),
             attention: self.yellow,
             added_text: self.green,
             removed_text: self.red,
