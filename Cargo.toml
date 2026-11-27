@@ -12,6 +12,7 @@ license = "MIT OR Apache-2.0"
 # ratatui's types across the Review boundary, so it is pinned here once.
 [workspace.dependencies]
 clap = { version = "4.6.6", features = ["derive"] }
+gix = { version = "0.87.1", default-features = false }
 insta = "1.48.0"
 palette = { version = "0.7.7", default-features = false, features = ["std"] }
 ratatui = "0.30"

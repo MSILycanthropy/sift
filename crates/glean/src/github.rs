@@ -1,6 +1,7 @@
 //! GitHub, reached over its GraphQL API, and turned into the model.
 
 mod client;
+mod commits;
 mod counts;
 mod pull_requests;
 mod standings;
@@ -29,6 +30,8 @@ pub enum Error {
     Colour(String),
     #[error("GitHub sent a timestamp Glean cannot read: {0}")]
     Timestamp(String),
+    #[error("could not fetch the pull request's commits: {0}")]
+    Fetch(Box<dyn std::error::Error + Send + Sync>),
     #[error("GitHub's answer did not have the expected shape: {0}")]
     Decode(#[from] serde_json::Error),
     #[error(transparent)]

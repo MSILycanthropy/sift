@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::github::{Error, Result};
 
 const ENDPOINT: &str = "https://api.github.com/graphql";
+const HOST: &str = "https://github.com";
 const USER_AGENT: &str = "glean";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const TOKEN_VARIABLES: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
@@ -19,8 +20,9 @@ const TOKEN_VARIABLES: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 #[derive(Clone)]
 pub struct Client {
     agent: reqwest::blocking::Client,
-    endpoint: String,
-    token: String,
+    pub(super) endpoint: String,
+    pub(super) host: String,
+    pub(super) token: String,
 }
 
 impl fmt::Debug for Client {
@@ -61,7 +63,12 @@ impl Client {
             .build()
             .expect("the HTTP client starts with the TLS it was built with");
 
-        Self { agent, endpoint: endpoint.into(), token }
+        Self { agent, endpoint: endpoint.into(), host: HOST.to_owned(), token }
+    }
+
+    #[must_use]
+    pub fn fetching_from(self, host: impl Into<String>) -> Self {
+        Self { host: host.into(), ..self }
     }
 
     pub fn signed_in() -> Result<Self> {

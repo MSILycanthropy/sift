@@ -9,6 +9,7 @@ description = "A terminal client for GitHub pull requests, built on sift."
 [dependencies]
 clap.workspace = true
 config = { path = "../config" }
+gix = { workspace = true, features = ["sha1", "blocking-http-transport-reqwest-rust-tls"] }
 hints = { path = "../hints" }
 host = { path = "../host" }
 hue = { path = "../hue" }

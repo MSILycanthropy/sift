@@ -9,7 +9,7 @@ description = "A terminal diff viewer over git."
 [dependencies]
 clap.workspace = true
 devicons = "0.6.13"
-gix = { version = "0.87.1", default-features = false, features = ["status", "merge", "parallel", "sha1", "revision", "blob-diff", "index"] }
+gix = { workspace = true, features = ["status", "merge", "parallel", "sha1", "revision", "blob-diff", "index"] }
 hints = { path = "../hints" }
 host = { path = "../host" }
 hue = { path = "../hue" }
