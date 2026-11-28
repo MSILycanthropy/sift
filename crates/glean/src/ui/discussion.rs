@@ -1,4 +1,4 @@
-//! A thread of review comments, drawn under the line of the diff it was written on.
+//! A thread of review comments, drawn in the diff under the line or above the file it was written on.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
@@ -69,8 +69,12 @@ impl Reading {
     }
 
     fn annotation(&self, thread: &Thread) -> Option<Annotation> {
-        let Placement::Lines { side, lines } = &thread.placement else {
-            return None;
+        let anchor = match &thread.placement {
+            Placement::Lines { side, lines } => {
+                Anchor::line(thread.path.clone(), *side, *lines.end())
+            }
+            Placement::File => Anchor::file(thread.path.clone()),
+            Placement::Outdated { .. } => return None,
         };
         let first = thread.comments.first()?;
         let comments = match thread.comments.len() {
@@ -81,7 +85,7 @@ impl Reading {
 
         Some(Annotation {
             id: thread.id.clone(),
-            anchor: Anchor::line(thread.path.clone(), *side, *lines.end()),
+            anchor,
             heading: format!("{} · {comments}{resolved}", self.name(&first.author)),
             body: Body::new(self.discussion(thread)),
             faded: thread.resolved,

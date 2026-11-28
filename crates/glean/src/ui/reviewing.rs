@@ -12,12 +12,12 @@ use ratatui::text::Line;
 use ratatui::widgets::Widget;
 use sift::git::Content;
 use sift::theme::{Theme, Tints};
-use sift::ui::{Annotation, Presentation, Request, Result, Review};
+use sift::ui::{Presentation, Request, Result, Review};
 
 use crate::checkout::Changes;
 use crate::diff::{self, Action, Target};
-use crate::model::PullRequest;
-use crate::ui::{Heading, Tab};
+use crate::model::{Placement, PullRequest, Thread};
+use crate::ui::{Heading, Reading, Tab};
 
 const COMMANDS: &str = "command";
 const LINES: &str = "line";
@@ -45,6 +45,7 @@ pub struct Reviewing {
     heading: Heading,
     review: Review,
     files: Vec<PathBuf>,
+    outdated: Vec<PathBuf>,
     palette: Picker<Target>,
     picking: &'static str,
     keymap: Keymap<Action>,
@@ -68,6 +69,7 @@ impl Reviewing {
             heading,
             review: Review::new(changes.changes, presentation, theme)?,
             files: changes.files,
+            outdated: Vec::new(),
             palette: Picker::new(tints.picker()),
             picking: COMMANDS,
             keymap,
@@ -86,8 +88,14 @@ impl Reviewing {
         self.notice = Some(notice.into());
     }
 
-    pub fn annotate(&mut self, annotations: Vec<Annotation>) -> Result<()> {
-        self.review.annotate(annotations)
+    pub fn discuss(&mut self, reading: &Reading, threads: &[Thread]) -> Result<()> {
+        self.outdated = threads
+            .iter()
+            .filter(|thread| matches!(thread.placement, Placement::Outdated { .. }))
+            .map(|thread| thread.path.clone())
+            .collect();
+
+        self.review.annotate(reading.annotations(threads))
     }
 
     pub fn peek(&mut self, path: PathBuf, content: &Content, line: Option<usize>) -> Result<()> {
@@ -181,7 +189,17 @@ impl Reviewing {
 
     fn footer(&self) -> Footer {
         let holding = self.review.holding();
-        let status = self.review.status();
+        let path = self.review.path();
+        let status = match self
+            .outdated
+            .iter()
+            .filter(|outdated| Some(outdated.as_path()) == path)
+            .count()
+        {
+            0 => self.review.status(),
+            1 => format!("{} · 1 outdated thread", self.review.status()),
+            outdated => format!("{} · {outdated} outdated threads", self.review.status()),
+        };
         let footer = Footer {
             status: Line::raw(status),
             notice: self.notice.clone(),

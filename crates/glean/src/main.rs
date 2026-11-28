@@ -554,8 +554,7 @@ impl Screen {
         }
         if let Some(reviewing) = self.reviewing.as_mut().filter(|read| read.pull_request().id == id)
         {
-            let reading = page.conversation.reading();
-            reviewing.annotate(reading.annotations(page.conversation.threads()))?;
+            reviewing.discuss(&page.conversation.reading(), page.conversation.threads())?;
         }
 
         Ok(())
@@ -672,8 +671,7 @@ impl Screen {
                     self.diff.keymap.clone(),
                 )?;
                 if let Some(page) = &self.page {
-                    let reading = page.conversation.reading();
-                    reviewing.annotate(reading.annotations(page.conversation.threads()))?;
+                    reviewing.discuss(&page.conversation.reading(), page.conversation.threads())?;
                 }
                 self.files = true;
                 self.reviewing = Some(reviewing);

@@ -1,0 +1,26 @@
+---
+source: crates/glean/tests/reviewing.rs
+expression: "screen(&mut reviewing, 100, 22)"
+---
+   MSILycanthropy/sift  ›  #41
+
+  Change the total  #41
+    Open   alice wants to merge 3 commits into  from
+
+     Conversation 0     Commits 3     Checks 4    Files changed 
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ CHANGES                           M src/other.rs  +1 −1                                        1/2
+  src                           │  ▾ bob · 2 comments
+    other.rs              +1 −1 │  ▎ bob  3 hours ago
+    total.rs              +1 −1 │  ▎ Why two?
+                                 │  ▎
+                                 │  ▎ you  3 hours ago
+                                 │  ▎ It reads better:
+                                 │  ▎
+                                 │  ▎ • shorter
+                                 │  ▎ • clearer
+                                 │1 one                           │1 two
+                                 │2                               │2
+                                 │
+                                 │
+ 2 files · 1 hunks · annotation 1/1 · side by side       n hunk  ]f file  x viewed  f files  q back

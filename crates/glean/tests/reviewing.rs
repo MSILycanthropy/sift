@@ -217,7 +217,7 @@ fn reading() -> Reading {
 fn a_thread_is_drawn_under_the_line_it_was_written_on() {
     let mut reviewing = reviewing();
     let open = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, false);
-    reviewing.annotate(reading().annotations(&[open])).expect("the thread is placed");
+    reviewing.discuss(&reading(), &[open]).expect("the thread is placed");
 
     insta::assert_snapshot!(screen(&mut reviewing, 100, 22));
 }
@@ -226,7 +226,7 @@ fn a_thread_is_drawn_under_the_line_it_was_written_on() {
 fn a_resolved_thread_starts_shut_under_its_heading() {
     let mut reviewing = reviewing();
     let shut = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, true);
-    reviewing.annotate(reading().annotations(&[shut])).expect("the thread is placed");
+    reviewing.discuss(&reading(), &[shut]).expect("the thread is placed");
     let drawn = screen(&mut reviewing, 100, 22);
 
     assert!(drawn.contains("bob · 2 comments · resolved"));
@@ -234,11 +234,33 @@ fn a_resolved_thread_starts_shut_under_its_heading() {
 }
 
 #[test]
-fn threads_on_lines_the_diff_no_longer_has_or_on_a_whole_file_are_left_to_the_conversation() {
-    let outdated = thread("T_1", Placement::Outdated { side: Side::New, lines: 1..=1 }, false);
-    let whole = thread("T_2", Placement::File, false);
+fn a_thread_on_a_whole_file_is_drawn_above_its_first_line() {
+    let mut reviewing = reviewing();
+    reviewing.discuss(&reading(), &[thread("T_1", Placement::File, false)]).expect("it is placed");
 
-    assert_eq!(reading().annotations(&[outdated, whole]), Vec::new());
+    insta::assert_snapshot!(screen(&mut reviewing, 100, 22));
+}
+
+#[test]
+fn a_thread_on_lines_the_diff_no_longer_has_is_counted_and_left_to_the_conversation() {
+    let mut reviewing = reviewing();
+    let outdated = thread("T_1", Placement::Outdated { side: Side::New, lines: 1..=1 }, false);
+    reviewing.discuss(&reading(), std::slice::from_ref(&outdated)).expect("nothing to place");
+    let drawn = screen(&mut reviewing, 100, 22);
+
+    assert_eq!(reading().annotations(&[outdated]), Vec::new());
+    assert!(drawn.contains("· 1 outdated thread "), "{drawn}");
+    assert!(!drawn.contains("Why two?"));
+}
+
+#[test]
+fn outdated_threads_are_counted_only_on_the_file_they_were_written_in() {
+    let mut reviewing = reviewing();
+    let outdated = thread("T_1", Placement::Outdated { side: Side::New, lines: 1..=1 }, false);
+    reviewing.discuss(&reading(), &[outdated]).expect("nothing to place");
+    press(&mut reviewing, "]f");
+
+    assert!(!screen(&mut reviewing, 100, 22).contains("outdated"));
 }
 
 #[test]
