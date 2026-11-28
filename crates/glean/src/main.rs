@@ -199,7 +199,7 @@ fn handle(
             return Ok(screen.paged(key, loader));
         }
         Message::Terminal(Event::Mouse(mouse)) => screen.moused(mouse, loader)?,
-        Message::Detailed(id, detailed) => screen.detailed(&id, detailed),
+        Message::Detailed(id, detailed) => screen.detailed(&id, detailed)?,
         Message::Opened(pull_request, opened) => screen.opened(*pull_request, opened)?,
         Message::Terminal(Event::Key(key)) => {
             let shown = screen.listing.filter();
@@ -538,17 +538,27 @@ impl Screen {
         });
     }
 
-    fn detailed(&mut self, id: &str, detailed: glean::github::Result<Details>) {
+    fn detailed(&mut self, id: &str, detailed: glean::github::Result<Details>) -> Result<()> {
         let Some(page) = &mut self.page else {
-            return;
+            return Ok(());
         };
         if page.conversation.pull_request().id != id {
-            return;
+            return Ok(());
         }
         match detailed {
             Ok(details) => page.conversation.load(details),
-            Err(error) => page.notice = page.conversation.fail(error.to_string()),
+            Err(error) => {
+                page.notice = page.conversation.fail(error.to_string());
+                return Ok(());
+            }
         }
+        if let Some(reviewing) = self.reviewing.as_mut().filter(|read| read.pull_request().id == id)
+        {
+            let reading = page.conversation.reading();
+            reviewing.annotate(reading.annotations(page.conversation.threads()))?;
+        }
+
+        Ok(())
     }
 
     fn paged(&mut self, key: KeyEvent, loader: &Loader) -> bool {
@@ -654,14 +664,19 @@ impl Screen {
                         colors: self.colors,
                     },
                 };
-                self.files = true;
-                self.reviewing = Some(Reviewing::new(
+                let mut reviewing = Reviewing::new(
                     heading,
                     changes,
                     self.diff.presentation,
                     self.diff.theme.clone(),
                     self.diff.keymap.clone(),
-                )?);
+                )?;
+                if let Some(page) = &self.page {
+                    let reading = page.conversation.reading();
+                    reviewing.annotate(reading.annotations(page.conversation.threads()))?;
+                }
+                self.files = true;
+                self.reviewing = Some(reviewing);
             }
             Err(reason) => match &mut self.page {
                 Some(page) => page.notice = Some(reason),

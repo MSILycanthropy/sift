@@ -1,6 +1,8 @@
 //! The colours Glean draws with: Sift's tints, and the ones only a forge needs.
 
-use hue::{Ansi, Palette, Rgb, Slot};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use hue::{Ansi, Contrast, Palette, Rgb, Slot};
 use ratatui::style::{Color, Modifier, Style};
 use sift::theme::{TerminalColors, Tints};
 
@@ -52,6 +54,29 @@ impl Colors {
             idle: Style::new().fg(Color::from(self.tints.muted)),
             count: Style::new().fg(Color::from(self.tints.gutter)),
         }
+    }
+}
+
+/// The hues people are told apart by, each made to read on the page before
+/// it is used.
+const PEOPLE: [Rgb; 8] = [
+    Rgb::new(0x7a, 0xa2, 0xf7),
+    Rgb::new(0xbb, 0x9a, 0xf7),
+    Rgb::new(0x7d, 0xcf, 0xff),
+    Rgb::new(0x9e, 0xce, 0x6a),
+    Rgb::new(0xe0, 0xaf, 0x68),
+    Rgb::new(0xf7, 0x76, 0x8e),
+    Rgb::new(0x73, 0xda, 0xca),
+    Rgb::new(0xff, 0x9e, 0x64),
+];
+
+impl Colors {
+    pub fn person(&self, login: &str) -> Rgb {
+        let mut hasher = DefaultHasher::new();
+        login.hash(&mut hasher);
+        let hue = PEOPLE[usize::try_from(hasher.finish() % 8).unwrap_or(0)];
+
+        hue.legible(self.tints.background, Contrast::Text)
     }
 }
 

@@ -4,16 +4,17 @@ use std::path::PathBuf;
 
 use glean::checkout::Changes;
 use glean::diff;
-use glean::model::{Branch, PullRequest, Repository, State};
-use glean::ui::{Asked, Colors, Heading, Reviewing};
-use jiff::Timestamp;
+use glean::model::{Branch, Comment, Placement, PullRequest, Repository, State, Thread};
+use glean::ui::{Asked, Colors, Heading, Reading, Reviewing};
+use jiff::{SignedDuration, Timestamp};
 use keys::{Key, Sequence};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
-use sift::diff::{FileDiff, Source};
+use sift::diff::{FileDiff, Side, Source};
 use sift::git::{Comparison, Content, FileChange, Status};
+use sift::syntax::Syntax;
 use sift::theme::Theme;
 use sift::ui::Presentation;
 
@@ -175,6 +176,69 @@ fn finding_a_file_that_did_not_change_asks_for_its_content() {
         press(&mut reviewing, "Enter"),
         Asked::Peek { path: PathBuf::from("README.md"), line: None }
     );
+}
+
+fn said(id: &str, author: &str, body: &str) -> Comment {
+    Comment {
+        id: id.to_owned(),
+        author: author.to_owned(),
+        body: body.to_owned(),
+        created: Timestamp::UNIX_EPOCH,
+        edited: false,
+        pending: false,
+    }
+}
+
+fn thread(id: &str, placement: Placement, resolved: bool) -> Thread {
+    Thread {
+        id: id.to_owned(),
+        review: None,
+        path: PathBuf::from("src/other.rs"),
+        placement,
+        excerpt: String::new(),
+        comments: vec![
+            said("C_1", "bob", "Why **two**?"),
+            said("C_2", "alice", "It reads better:\n\n- shorter\n- clearer"),
+        ],
+        resolved,
+    }
+}
+
+fn reading() -> Reading {
+    Reading {
+        viewer: Some("alice".to_owned()),
+        now: Timestamp::UNIX_EPOCH + SignedDuration::from_hours(3),
+        colors: Colors::default(),
+        syntax: Syntax::default(),
+    }
+}
+
+#[test]
+fn a_thread_is_drawn_under_the_line_it_was_written_on() {
+    let mut reviewing = reviewing();
+    let open = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, false);
+    reviewing.annotate(reading().annotations(&[open])).expect("the thread is placed");
+
+    insta::assert_snapshot!(screen(&mut reviewing, 100, 22));
+}
+
+#[test]
+fn a_resolved_thread_starts_shut_under_its_heading() {
+    let mut reviewing = reviewing();
+    let shut = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, true);
+    reviewing.annotate(reading().annotations(&[shut])).expect("the thread is placed");
+    let drawn = screen(&mut reviewing, 100, 22);
+
+    assert!(drawn.contains("bob · 2 comments · resolved"));
+    assert!(!drawn.contains("It reads better"));
+}
+
+#[test]
+fn threads_on_lines_the_diff_no_longer_has_or_on_a_whole_file_are_left_to_the_conversation() {
+    let outdated = thread("T_1", Placement::Outdated { side: Side::New, lines: 1..=1 }, false);
+    let whole = thread("T_2", Placement::File, false);
+
+    assert_eq!(reading().annotations(&[outdated, whole]), Vec::new());
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use hue::{Contrast, Rgb};
+use hue::Rgb;
 use jiff::Timestamp;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -17,7 +17,7 @@ use crate::model::{
     Placement, PullRequest, Repository, ReviewDecision, ReviewState, State, Thread,
 };
 use crate::page::Action;
-use crate::ui::{Colors, Heading, Markdown, Pill, Tab, ago, icon};
+use crate::ui::{Colors, Heading, Markdown, Pill, Reading, Tab, ago, icon};
 
 const MARGIN: u16 = 2;
 const SIDEBAR: u16 = 30;
@@ -33,19 +33,6 @@ const SWEEP: i64 = 2_000;
 const GLOW: i64 = 22;
 const FAINTEST: i64 = 0x24;
 const STRONGEST: i64 = 0x80;
-
-/// The hues people are told apart by, each made to read on the page before
-/// it is used.
-const PEOPLE: [Rgb; 8] = [
-    Rgb::new(0x7a, 0xa2, 0xf7),
-    Rgb::new(0xbb, 0x9a, 0xf7),
-    Rgb::new(0x7d, 0xcf, 0xff),
-    Rgb::new(0x9e, 0xce, 0x6a),
-    Rgb::new(0xe0, 0xaf, 0x68),
-    Rgb::new(0xf7, 0x76, 0x8e),
-    Rgb::new(0x73, 0xda, 0xca),
-    Rgb::new(0xff, 0x9e, 0x64),
-];
 
 /// How far the page has got with GitHub.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -314,15 +301,25 @@ impl Conversation {
         self.heading().tab_at(self.area, column, row)
     }
 
+    pub fn reading(&self) -> Reading {
+        Reading {
+            viewer: self.viewer.clone(),
+            now: self.now,
+            colors: self.colors,
+            syntax: self.syntax.clone(),
+        }
+    }
+
+    pub fn threads(&self) -> &[Thread] {
+        &self.details.threads
+    }
+
     pub fn waiting(&self) -> bool {
         self.progress == Progress::Loading
     }
 
     fn person(&self, login: &str) -> Style {
-        let hue = PEOPLE[usize::try_from(hashed(login) % 8).unwrap_or(0)];
-        let ink = hue.legible(self.colors.tints.background, Contrast::Text);
-
-        Self::ink(ink).add_modifier(Modifier::BOLD)
+        Self::ink(self.colors.person(&self.name(login))).add_modifier(Modifier::BOLD)
     }
 
     fn panel(&self) -> Color {

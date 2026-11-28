@@ -53,8 +53,9 @@ fn escape_goes_back_only_once_nothing_is_selected() {
 }
 
 #[test]
-fn the_keys_for_annotations_are_left_out_until_there_are_any() {
-    assert_eq!(pressed("]d", &[]), Pressed::Nothing);
+fn the_keys_that_step_between_threads_are_sifts_own() {
+    assert_eq!(pressed("]d", &[]), command(Action::Diff(Command::NextAnnotation)));
+    assert_eq!(pressed("[d", &[]), command(Action::Diff(Command::PreviousAnnotation)));
 }
 
 #[test]

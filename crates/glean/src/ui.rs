@@ -3,6 +3,7 @@
 mod age;
 mod colors;
 mod conversation;
+mod discussion;
 mod heading;
 mod icon;
 mod listing;
@@ -13,6 +14,7 @@ mod reviewing;
 pub use age::ago;
 pub use colors::Colors;
 pub use conversation::Conversation;
+pub use discussion::{Discussion, Reading};
 pub use heading::{Heading, Tab};
 pub use listing::Listing;
 pub use markdown::Markdown;

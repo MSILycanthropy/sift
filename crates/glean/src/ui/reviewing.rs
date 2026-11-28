@@ -12,7 +12,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Widget;
 use sift::git::Content;
 use sift::theme::{Theme, Tints};
-use sift::ui::{Presentation, Request, Result, Review};
+use sift::ui::{Annotation, Presentation, Request, Result, Review};
 
 use crate::checkout::Changes;
 use crate::diff::{self, Action, Target};
@@ -84,6 +84,10 @@ impl Reviewing {
 
     pub fn notify(&mut self, notice: impl Into<String>) {
         self.notice = Some(notice.into());
+    }
+
+    pub fn annotate(&mut self, annotations: Vec<Annotation>) -> Result<()> {
+        self.review.annotate(annotations)
     }
 
     pub fn peek(&mut self, path: PathBuf, content: &Content, line: Option<usize>) -> Result<()> {

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use keys::{Binding, Keymap, Result, Sequence, keymap};
 use picker::Entry;
-use sift::command::{self, ANNOTATIONS, Command};
+use sift::command::{self, Command};
 
 /// What a key does while a pull request's diff is on screen: one of the
 /// diff's commands, or one of Glean's own.
@@ -63,12 +63,10 @@ pub fn keymap() -> Result<Keymap<Action>> {
         }
     }?;
     let tabbing = Sequence::all(&TABBING)?;
-    let diff = command::keymap().retain(|binding| binding.section != ANNOTATIONS).into_iter().map(
-        |binding| Binding {
-            keys: binding.keys.iter().filter(|keys| !tabbing.contains(keys)).cloned().collect(),
-            ..binding.map(A::Diff)
-        },
-    );
+    let diff = command::keymap().into_iter().map(|binding| Binding {
+        keys: binding.keys.iter().filter(|keys| !tabbing.contains(keys)).cloned().collect(),
+        ..binding.map(A::Diff)
+    });
 
     Ok(Keymap::new(diff)?.joined(own)?.arranged(&sift::frame::SECTIONS))
 }
