@@ -11,7 +11,7 @@ use ratatui::style::Color;
 use sift::command::Command;
 use sift::diff::{FileDiff, Side, Source};
 use sift::theme::{Theme, TokyoNight};
-use sift::ui::{Indicators, Mode, Presentation, Viewer};
+use sift::ui::{Indicators, Mode, Presentation, Spot, Viewer};
 
 const OLD: &str = "fn total(cart: &Cart) -> u32 {\n    let total = 1;\n    dead();\n    total\n}\n";
 const NEW: &str = "fn total(cart: &Cart) -> u32 {\n    let total = 42;\n    total\n}\n";
@@ -228,14 +228,14 @@ fn every_row(mode: Mode, first: &[Command]) -> String {
 fn the_cursor_starts_on_the_first_row() {
     let (viewer, _) = drawn((OLD, NEW), Mode::SideBySide, (64, 6), false, &[]);
 
-    assert_eq!(viewer.cursor(), Some((Side::New, 1)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 1 }));
 }
 
 #[test]
 fn moving_down_skips_the_continuation_of_a_wrapped_row() {
     let (viewer, _) = drawn((OLD, NEW), Mode::SideBySide, (34, 8), true, &[Command::NextLine]);
 
-    assert_eq!(viewer.cursor(), Some((Side::New, 2)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 2 }));
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn the_view_stops_at_the_top_rather_than_keep_context_above_the_first_row() {
 fn half_a_page_moves_the_cursor_and_the_view_together() {
     let (viewer, text) = far_apart_unfolded(6, &[Command::NextLine, Command::HalfPageDown]);
 
-    assert_eq!(viewer.cursor(), Some((Side::New, 5)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 5 }));
     insta::assert_snapshot!(text);
 }
 
@@ -273,7 +273,7 @@ fn a_pure_insertion_puts_the_cursor_on_the_new_side_whatever_side_was_chosen() {
     let (viewer, _) =
         drawn((EVERY_KIND_OLD, EVERY_KIND_NEW), Mode::SideBySide, (56, 7), false, &commands);
 
-    assert_eq!(viewer.cursor(), Some((Side::New, 4)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 4 }));
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn a_pure_deletion_puts_the_cursor_on_the_old_side_whatever_side_was_chosen() {
     let (viewer, _) =
         drawn((EVERY_KIND_OLD, EVERY_KIND_NEW), Mode::SideBySide, (56, 7), false, &commands);
 
-    assert_eq!(viewer.cursor(), Some((Side::Old, 3)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::Old, line: 3 }));
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn the_chosen_side_comes_back_on_the_next_row_with_both_sides() {
     let (viewer, _) =
         drawn((EVERY_KIND_OLD, EVERY_KIND_NEW), Mode::SideBySide, (56, 7), false, &commands);
 
-    assert_eq!(viewer.cursor(), Some((Side::Old, 5)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::Old, line: 5 }));
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn switching_sides_on_a_row_with_one_side_does_nothing() {
     let (viewer, _) =
         drawn((EVERY_KIND_OLD, EVERY_KIND_NEW), Mode::SideBySide, (56, 7), false, &commands);
 
-    assert_eq!(viewer.cursor(), Some((Side::Old, 3)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::Old, line: 3 }));
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn switching_sides_in_unified_mode_does_nothing() {
     let commands = [Command::NextLine, Command::OldSide];
     let (viewer, _) = drawn((OLD, NEW), Mode::Unified, (44, 7), false, &commands);
 
-    assert_eq!(viewer.cursor(), Some((Side::Old, 2)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::Old, line: 2 }));
 }
 
 #[test]
@@ -331,9 +331,9 @@ fn toggling_the_layout_keeps_the_cursor_on_the_same_line() {
         &[Command::NextLine, Command::OldSide, Command::ToggleLayout, Command::ToggleLayout],
     );
 
-    assert_eq!(split.cursor(), Some((Side::Old, 2)));
-    assert_eq!(unified.cursor(), Some((Side::Old, 2)));
-    assert_eq!(back.cursor(), Some((Side::Old, 2)));
+    assert_eq!(split.cursor(), Some(Spot::Line { side: Side::Old, line: 2 }));
+    assert_eq!(unified.cursor(), Some(Spot::Line { side: Side::Old, line: 2 }));
+    assert_eq!(back.cursor(), Some(Spot::Line { side: Side::Old, line: 2 }));
 }
 
 #[test]
@@ -348,7 +348,7 @@ fn toggling_wrap_keeps_the_cursor_on_the_same_line() {
         &[Command::NextLine, Command::NextLine, Command::NextLine, Command::ToggleWrapping],
     );
 
-    assert_eq!(wrapped.cursor(), Some((Side::New, 3)));
+    assert_eq!(wrapped.cursor(), Some(Spot::Line { side: Side::New, line: 3 }));
     assert_eq!(unwrapped.cursor(), wrapped.cursor());
 }
 
@@ -357,7 +357,7 @@ fn a_hunk_jump_puts_the_cursor_on_the_first_changed_row() {
     let (old, new) = far_apart();
     let (viewer, _) = drawn((&old, &new), Mode::SideBySide, (48, 6), false, &[Command::NextHunk]);
 
-    assert_eq!(viewer.cursor(), Some((Side::New, 5)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 5 }));
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn enter_opens_the_fold_under_the_cursor() {
         &[Command::Bottom, Command::ExpandFold],
     );
 
-    assert_eq!(viewer.cursor(), Some((Side::New, 34)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 34 }));
     insta::assert_snapshot!(text);
 }
 
@@ -380,31 +380,31 @@ fn a_deleted_line_reports_the_nearest_newer_line_to_edit() {
     let moved = [Command::NextLine, Command::NextLine, Command::NextLine];
     let (viewer, _) = drawn((OLD, NEW), Mode::Unified, (44, 7), false, &moved);
 
-    assert_eq!(viewer.cursor(), Some((Side::Old, 3)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::Old, line: 3 }));
     assert_eq!(viewer.line(), Some(3));
 }
 
 #[test]
 fn the_wheel_drags_the_cursor_only_when_it_would_leave_the_screen() {
     let (mut viewer, _) = far_apart_unfolded(6, &[Command::NextLine; 4]);
-    assert_eq!(viewer.cursor(), Some((Side::New, 5)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 5 }));
 
     viewer.scroll_by(1);
-    assert_eq!(viewer.cursor(), Some((Side::New, 5)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 5 }));
 
     viewer.scroll_by(3);
-    assert_eq!(viewer.cursor(), Some((Side::New, 6)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 6 }));
 
     for _ in 0..5 {
         viewer.run(Command::NextLine).expect("fixtures highlight");
     }
-    assert_eq!(viewer.cursor(), Some((Side::New, 11)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 11 }));
 
     viewer.scroll_by(-1);
-    assert_eq!(viewer.cursor(), Some((Side::New, 11)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 11 }));
 
     viewer.scroll_by(-4);
-    assert_eq!(viewer.cursor(), Some((Side::New, 8)));
+    assert_eq!(viewer.cursor(), Some(Spot::Line { side: Side::New, line: 8 }));
 }
 
 #[test]

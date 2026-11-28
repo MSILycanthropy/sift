@@ -81,7 +81,7 @@ impl Reading {
 
         Some(Annotation {
             id: thread.id.clone(),
-            anchor: Anchor { path: thread.path.clone(), side: *side, line: *lines.end() },
+            anchor: Anchor::line(thread.path.clone(), *side, *lines.end()),
             heading: format!("{} · {comments}{resolved}", self.name(&first.author)),
             body: Body::new(self.discussion(thread)),
             faded: thread.resolved,

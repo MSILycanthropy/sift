@@ -552,7 +552,7 @@ fn a_sideways_wheel_scrolls_the_diff_sideways() {
 }
 
 fn anchor(path: &str, side: Side, line: usize) -> Anchor {
-    Anchor { path: PathBuf::from(path), side, line }
+    Anchor::line(path, side, line)
 }
 
 #[test]

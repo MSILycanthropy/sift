@@ -13,7 +13,9 @@ use sift::command::Command;
 use sift::diff::{FileDiff, Side, Source};
 use sift::git::{Content, FileChange, Status};
 use sift::theme::{Theme, TokyoNight};
-use sift::ui::{Anchor, Annotation, Body, Draw, Error, Mode, Presentation, Review, Text, Viewer};
+use sift::ui::{
+    Anchor, Annotation, Body, Draw, Error, Mode, Presentation, Review, Spot, Text, Viewer,
+};
 
 const OLD: &str = "fn total(cart: &Cart) -> u32 {\n    let total = 1;\n    dead();\n    total\n}\n";
 const NEW: &str = "fn total(cart: &Cart) -> u32 {\n    let total = 42;\n    total\n}\n";
@@ -21,7 +23,7 @@ const NEW: &str = "fn total(cart: &Cart) -> u32 {\n    let total = 42;\n    tota
 fn note(id: &str, side: Side, line: usize, heading: &str, body: &str) -> Annotation {
     Annotation {
         id: id.to_owned(),
-        anchor: Anchor { path: PathBuf::from("demo.rs"), side, line },
+        anchor: Anchor::line("demo.rs", side, line),
         heading: heading.to_owned(),
         body: Body::new(Text::new(body, 4)),
         faded: false,
@@ -595,7 +597,7 @@ fn the_cursor_on_an_annotation_reports_its_anchor() {
         Shown::demo(Mode::SideBySide, (64, 8), vec![note("dead", Side::Old, 3, "bob", "Gone.")]);
     shown.run(&[Command::NextAnnotation]);
 
-    assert_eq!(shown.viewer.cursor(), Some((Side::Old, 3)));
+    assert_eq!(shown.viewer.cursor(), Some(Spot::Line { side: Side::Old, line: 3 }));
 }
 
 #[test]
@@ -742,7 +744,7 @@ fn the_annotation_under_the_cursor_is_reported_by_id() {
 fn cursor_and_annotation_agree_on_every_row_of_an_annotation() {
     let mut review = reviewed();
     steps(&mut review, &[Command::NextAnnotation]);
-    let anchor = Anchor { path: PathBuf::from("src/a.rs"), side: Side::New, line: 2 };
+    let anchor = Anchor::line("src/a.rs", Side::New, 2);
 
     for _ in 0..3 {
         assert_eq!(under(&review), Some("a".to_owned()));
@@ -926,10 +928,7 @@ fn reannotating_without_the_annotation_under_the_cursor_falls_back_to_its_line()
     review.annotate(Vec::new()).expect("the fixtures highlight");
     screen(&mut review, 90, 12);
 
-    assert_eq!(
-        review.cursor(),
-        Some(Anchor { path: PathBuf::from("src/a.rs"), side: Side::New, line: 2 })
-    );
+    assert_eq!(review.cursor(), Some(Anchor::line("src/a.rs", Side::New, 2)));
 }
 
 #[test]
@@ -1004,4 +1003,91 @@ fn the_status_counts_the_annotations_in_the_file_on_screen() {
 
     assert_eq!(before, "5 files · 1 hunks · 1 annotation · side by side");
     assert_eq!(review.status(), "5 files · hunk 1/1 · annotation 1/1 · side by side");
+}
+
+fn whole(id: &str, heading: &str, body: &str) -> Annotation {
+    Annotation { anchor: Anchor::file("demo.rs"), ..note(id, Side::New, 1, heading, body) }
+}
+
+#[test]
+fn a_file_annotation_is_drawn_above_the_first_line_across_both_panes() {
+    let naming = whole("naming", "carol · 1 comment", "Should this file move next to the cart?");
+
+    insta::assert_snapshot!(Shown::demo(Mode::SideBySide, (64, 8), vec![naming]).text());
+}
+
+#[test]
+fn unified_draws_a_file_annotation_above_the_first_line() {
+    let naming = whole("naming", "carol · 1 comment", "Should this file move?");
+
+    insta::assert_snapshot!(Shown::demo(Mode::Unified, (44, 9), vec![naming]).text());
+}
+
+#[test]
+fn a_file_annotation_comes_before_one_on_the_first_line() {
+    let first = note("first", Side::New, 1, "alice", "On the first line.");
+    let naming = whole("naming", "carol", "On the file.");
+
+    insta::assert_snapshot!(Shown::demo(Mode::SideBySide, (64, 10), vec![first, naming]).text());
+}
+
+#[test]
+fn a_file_annotation_in_side_by_side_draws_its_body_as_wide_as_both_panes() {
+    let wide = Annotation { anchor: Anchor::file("demo.rs"), ..drawn_by_host("wide", 1, Measure) };
+    let shown = Shown::demo(Mode::SideBySide, (64, 8), vec![wide]);
+
+    assert!(shown.text().contains("60 wide"), "{}", shown.text());
+}
+
+#[test]
+fn a_file_annotation_is_drawn_again_when_only_its_own_width_changed() {
+    let wide = Annotation { anchor: Anchor::file("demo.rs"), ..drawn_by_host("wide", 1, Measure) };
+    let mut shown = Shown::demo(Mode::SideBySide, (65, 8), vec![wide]);
+    shown.terminal.backend_mut().resize(66, 8);
+    shown.draw();
+
+    assert!(shown.text().contains("62 wide"), "{}", shown.text());
+}
+
+#[test]
+fn the_cursor_on_a_file_annotation_reports_the_file() {
+    let mut shown = Shown::demo(Mode::SideBySide, (64, 8), vec![whole("naming", "carol", "Hm.")]);
+    shown.run(&[Command::NextAnnotation]);
+
+    assert_eq!(shown.viewer.cursor(), Some(Spot::File));
+    assert_eq!(shown.viewer.line(), Some(1));
+}
+
+#[test]
+fn the_cursor_on_a_file_annotation_stays_on_it_when_the_layout_switches() {
+    let mut shown = Shown::demo(Mode::SideBySide, (64, 8), vec![whole("naming", "carol", "Hm.")]);
+    shown.run(&[Command::NextAnnotation, Command::ToggleLayout]);
+
+    assert_eq!(shown.viewer.annotation().map(|annotation| annotation.id.as_str()), Some("naming"));
+}
+
+#[test]
+fn a_file_anchor_on_a_text_file_of_the_review_is_placed() {
+    let naming = Annotation { anchor: Anchor::file("src/a.rs"), ..whole("naming", "", "") };
+
+    assert_eq!(unplaced_ids(vec![naming]), [""; 0]);
+}
+
+#[test]
+fn a_file_anchor_on_a_binary_file_is_unplaced() {
+    let picture = Annotation { anchor: Anchor::file("src/e.png"), ..whole("picture", "", "") };
+
+    assert_eq!(unplaced_ids(vec![picture]), ["picture"]);
+}
+
+#[test]
+fn going_to_a_file_annotation_by_id_lands_on_its_heading() {
+    let mut review = review(changes());
+    let naming = Annotation { anchor: Anchor::file("src/b.rs"), ..whole("naming", "carol", "Hm.") };
+    review.annotate(vec![naming]).expect("the fixtures highlight");
+    let landed = review.go_to_annotation("naming").expect("the fixtures highlight");
+    screen(&mut review, 90, 12);
+
+    assert!(landed);
+    assert_eq!(review.cursor(), Some(Anchor::file("src/b.rs")));
 }

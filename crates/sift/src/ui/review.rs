@@ -17,7 +17,7 @@ use crate::git::{Content, FileChange, Status};
 use crate::theme::Theme;
 use crate::ui::{
     Anchor, Annotation, Error, Landing, Location, Mode, PEEKING, Presentation, Request, Result,
-    Row, SELECTING, Selection, Tree, Viewer,
+    Row, SELECTING, Selection, Spot, Tree, Viewer,
 };
 use hue::Rgb;
 
@@ -349,9 +349,9 @@ impl Review {
     }
 
     pub fn cursor(&self) -> Option<Anchor> {
-        let (side, line) = self.shown()?.cursor()?;
+        let spot = self.shown()?.cursor()?;
 
-        Some(Anchor { path: self.path()?.to_path_buf(), side, line })
+        Some(Anchor { path: self.path()?.to_path_buf(), spot })
     }
 
     pub fn selection(&self) -> Option<Selection> {
@@ -1145,12 +1145,13 @@ fn lands(change: &FileChange, annotation: &Annotation) -> bool {
     let Content::Text(diff) = &change.content else {
         return false;
     };
-    let length = match annotation.anchor.side {
-        Side::Old => diff.old.len(),
-        Side::New => diff.new.len(),
+    let within = match annotation.anchor.spot {
+        Spot::File => true,
+        Spot::Line { side: Side::Old, line } => (1..=diff.old.len()).contains(&line),
+        Spot::Line { side: Side::New, line } => (1..=diff.new.len()).contains(&line),
     };
 
-    annotation.anchor.path == change.path && (1..=length).contains(&annotation.anchor.line)
+    annotation.anchor.path == change.path && within
 }
 
 fn fingerprint(change: &FileChange) -> u64 {

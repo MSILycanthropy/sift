@@ -17,7 +17,7 @@ use crate::diff::{
 use crate::syntax::Syntax;
 use crate::theme::{Theme, Tints};
 use crate::ui::annotation::{cut, has_body, heading};
-use crate::ui::{Annotation, Body, Draw, Indicators, Mode, Presentation, Result};
+use crate::ui::{Annotation, Body, Draw, Indicators, Mode, Presentation, Result, Spot};
 use hue::Rgb;
 
 /// How many rows a hunk jump leaves above the hunk, and the cursor keeps from
@@ -49,7 +49,8 @@ pub struct Place {
 
 /// The line under the cursor, named by side and line so that it outlives any
 /// one layout. A fold is marked by the first newer-side line it hides, and an
-/// annotation row by the line it is anchored to as well as by its own name.
+/// annotation row by the line it is anchored to as well as by its own name; an
+/// annotation on the whole file counts as anchored to the file's first line.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct Mark {
     side: Side,
@@ -65,10 +66,11 @@ struct Within {
     row: usize,
 }
 
-/// An annotation and the diff row it hangs under.
+/// An annotation and the diff row it hangs under, or no row when it sits above
+/// the whole file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Placement {
-    row: usize,
+    row: Option<usize>,
     annotation: usize,
 }
 
@@ -102,24 +104,25 @@ pub struct Viewer {
     landing: Option<Landing>,
     annotations: Vec<Annotation>,
     bodies: Vec<Buffer>,
-    bodies_width: Option<u16>,
+    bodies_width: Option<(u16, u16)>,
     headings: Vec<usize>,
 }
 
 /// One screen row: a wrapped piece of a diff row, a run of unchanged lines
 /// folded away, or a row of an annotation. A fold is named by the first
 /// newer-side line it hides. An annotation row names the annotation, its row
-/// counted from the heading, and the diff row it hangs under.
+/// counted from the heading, and the diff row it hangs under, if it has one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Line {
     Text(ScreenRow),
     Fold { first: usize, first_old: usize, hidden: usize },
-    Annotation { index: usize, row: usize, anchored: usize },
+    Annotation { index: usize, row: usize, anchored: Option<usize> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Geometry {
     pane: u16,
+    across: u16,
     wrap: bool,
     left: usize,
     mode: Mode,
@@ -479,7 +482,10 @@ impl Viewer {
     pub fn selection(&self) -> Option<(Side, RangeInclusive<usize>)> {
         match self.selected() {
             Some((side, indices)) => Some((side, self.lines_on(side, indices)?)),
-            None => self.cursor().map(|(side, line)| (side, line..=line)),
+            None => match self.cursor()? {
+                Spot::Line { side, line } => Some((side, line..=line)),
+                Spot::File => None,
+            },
         }
     }
 
@@ -651,7 +657,8 @@ impl Viewer {
         };
         let row = painted.row;
         let rows = self.rows();
-        let annotated: Vec<usize> = self.placed().iter().map(|placement| placement.row).collect();
+        let annotated: Vec<usize> =
+            self.placed().iter().filter_map(|placement| placement.row).collect();
         let first = foldable(rows, self.presentation.context)
             .into_iter()
             .flat_map(|range| around(range, &annotated))
@@ -696,7 +703,8 @@ impl Viewer {
     fn boxed(&self, index: usize, row: usize, cursor: bool) -> Option<Boxed<'_>> {
         let annotation = self.annotations.get(index)?;
         let body = self.bodies.get(index)?;
-        let width = usize::from(self.pane()).saturating_sub(2);
+        let across = self.across(annotation.anchor.spot);
+        let width = usize::from(across).saturating_sub(2);
         let (marker, text) = if row == 0 {
             let marker = match (body.area.height == 0, annotation.collapsed) {
                 (true, _) => "▎",
@@ -723,8 +731,11 @@ impl Viewer {
         };
 
         Some(Boxed {
-            at: self.annotation_at(annotation.anchor.side),
-            divider: (!self.plain && self.presentation.mode == Mode::SideBySide)
+            at: self.annotation_at(annotation.anchor.spot),
+            across,
+            divider: (!self.plain
+                && self.presentation.mode == Mode::SideBySide
+                && annotation.anchor.spot != Spot::File)
                 .then(|| self.area.x + self.margin() + self.pane()),
             marker,
             text,
@@ -736,13 +747,25 @@ impl Viewer {
         })
     }
 
-    fn annotation_at(&self, side: Side) -> u16 {
+    fn annotation_at(&self, spot: Spot) -> u16 {
         let margin = self.margin();
         let left = self.area.x;
-        match (self.plain, self.presentation.mode, side) {
-            (true, _, _) | (false, Mode::SideBySide, Side::Old) => left + margin,
-            (false, Mode::SideBySide, Side::New) => left + 2 * margin + 1 + self.pane(),
+        match (self.plain, self.presentation.mode, spot) {
+            (true, _, _)
+            | (false, Mode::SideBySide, Spot::File | Spot::Line { side: Side::Old, .. }) => {
+                left + margin
+            }
+            (false, Mode::SideBySide, Spot::Line { side: Side::New, .. }) => {
+                left + 2 * margin + 1 + self.pane()
+            }
             (false, Mode::Unified, _) => left + margin + self.gutter() + 1,
+        }
+    }
+
+    fn across(&self, spot: Spot) -> u16 {
+        match (self.plain, self.presentation.mode, spot) {
+            (false, Mode::SideBySide, Spot::File) => self.area.width.saturating_sub(self.margin()),
+            _ => self.pane(),
         }
     }
 
@@ -763,24 +786,23 @@ impl Viewer {
             .find_map(|line| match line {
                 Line::Text(painted) => rows[painted.row].new.line,
                 Line::Fold { first, .. } => Some(*first),
-                Line::Annotation { anchored, .. } => rows[*anchored].new.line,
+                Line::Annotation { anchored, .. } => rows[(*anchored)?].new.line,
             })
             .map(|line| line + 1)
     }
 
-    pub fn cursor(&self) -> Option<(Side, usize)> {
+    pub fn cursor(&self) -> Option<Spot> {
         let painted = match self.screen.get(self.cursor)? {
             Line::Text(painted) => painted,
             Line::Fold { .. } => return None,
             Line::Annotation { index, .. } => {
-                let annotation = self.annotations.get(*index)?;
-                return Some((annotation.anchor.side, annotation.anchor.line));
+                return self.annotations.get(*index).map(|annotation| annotation.anchor.spot);
             }
         };
         let row = &self.rows()[painted.row];
         let side = self.side_of(row);
 
-        cell(row, side).line.map(|line| (side, line + 1))
+        cell(row, side).line.map(|line| Spot::Line { side, line: line + 1 })
     }
 
     fn go_to(&mut self, line: usize) {
@@ -870,9 +892,13 @@ impl Viewer {
             Line::Fold { first, .. } => Some(Mark { side: Side::New, line: *first, within: None }),
             Line::Annotation { index, row, .. } => {
                 let annotation = self.annotations.get(*index)?;
+                let (side, line) = match annotation.anchor.spot {
+                    Spot::File => (Side::New, 0),
+                    Spot::Line { side, line } => (side, line.saturating_sub(1)),
+                };
                 Some(Mark {
-                    side: annotation.anchor.side,
-                    line: annotation.anchor.line.saturating_sub(1),
+                    side,
+                    line,
                     within: Some(Within { id: annotation.id.clone(), row: *row }),
                 })
             }
@@ -1007,20 +1033,29 @@ impl Viewer {
             return;
         }
         let pane = self.pane();
-        let geometry =
-            Geometry { pane, wrap: self.presentation.wrap, left: self.left, mode: self.shown() };
+        let across = self.across(Spot::File);
+        let geometry = Geometry {
+            pane,
+            across,
+            wrap: self.presentation.wrap,
+            left: self.left,
+            mode: self.shown(),
+        };
         if self.laid_out == Some(geometry) {
             return;
         }
         let offset = if self.screen.is_empty() { None } else { self.cursor.checked_sub(self.top) };
-        let text_width = pane.saturating_sub(2);
-        if self.bodies_width != Some(text_width) {
+        let widths = (pane.saturating_sub(2), across.saturating_sub(2));
+        if self.bodies_width != Some(widths) {
             self.bodies = self
                 .annotations
                 .iter()
-                .map(|annotation| drawn(&annotation.body, text_width))
+                .map(|annotation| {
+                    let width = self.across(annotation.anchor.spot).saturating_sub(2);
+                    drawn(&annotation.body, width)
+                })
                 .collect();
-            self.bodies_width = Some(text_width);
+            self.bodies_width = Some(widths);
         }
 
         let layout = Layout {
@@ -1079,6 +1114,10 @@ impl Viewer {
 
         let mut interleaved = Vec::with_capacity(screen.len() + placed.len());
         let mut next = 0;
+        while let Some(placement) = placed.get(next).filter(|placement| placement.row.is_none()) {
+            interleaved.extend(self.annotation_rows(placement.annotation, None));
+            next += 1;
+        }
         let mut lines = screen.into_iter().peekable();
         while let Some(line) = lines.next() {
             let anchored = match &line {
@@ -1092,24 +1131,32 @@ impl Viewer {
             if matches!(lines.peek(), Some(Line::Text(painted)) if painted.continuation) {
                 continue;
             }
-            while placed.get(next).is_some_and(|placement| placement.row < anchored) {
+            while placed.get(next).is_some_and(|placement| placement.row < Some(anchored)) {
                 next += 1;
             }
             while let Some(placement) =
-                placed.get(next).filter(|placement| placement.row == anchored)
+                placed.get(next).filter(|placement| placement.row == Some(anchored))
             {
-                let index = placement.annotation;
-                let body = if self.annotations[index].collapsed {
-                    0
-                } else {
-                    self.bodies.get(index).map_or(0, |body| usize::from(body.area.height))
-                };
-                interleaved.extend((0..=body).map(|row| Line::Annotation { index, row, anchored }));
+                interleaved.extend(self.annotation_rows(placement.annotation, Some(anchored)));
                 next += 1;
             }
         }
 
         interleaved
+    }
+
+    fn annotation_rows(
+        &self,
+        index: usize,
+        anchored: Option<usize>,
+    ) -> impl Iterator<Item = Line> + use<> {
+        let body = if self.annotations[index].collapsed {
+            0
+        } else {
+            self.bodies.get(index).map_or(0, |body| usize::from(body.area.height))
+        };
+
+        (0..=body).map(move |row| Line::Annotation { index, row, anchored })
     }
 
     fn placed(&self) -> Vec<Placement> {
@@ -1133,17 +1180,21 @@ impl Viewer {
             .iter()
             .enumerate()
             .filter_map(|(annotation, placing)| {
-                let lines = match placing.anchor.side {
-                    Side::Old => &old,
-                    Side::New => &new,
+                let (lines, line) = match placing.anchor.spot {
+                    Spot::File => return Some(Placement { row: None, annotation }),
+                    Spot::Line { side: Side::Old, line } => (&old, line),
+                    Spot::Line { side: Side::New, line } => (&new, line),
                 };
-                let row = lines.get(placing.anchor.line.checked_sub(1)?).copied().flatten()?;
-                Some(Placement { row, annotation })
+                let row = lines.get(line.checked_sub(1)?).copied().flatten()?;
+                Some(Placement { row: Some(row), annotation })
             })
             .collect();
         placed.sort_by_key(|placement| {
-            let side = self.annotations[placement.annotation].anchor.side;
-            (placement.row, side == Side::New, placement.annotation)
+            let newer = matches!(
+                self.annotations[placement.annotation].anchor.spot,
+                Spot::Line { side: Side::New, .. }
+            );
+            (placement.row, newer, placement.annotation)
         });
 
         placed
@@ -1154,7 +1205,8 @@ impl Viewer {
             return Vec::new();
         }
         let rows = self.rows();
-        let annotated: Vec<usize> = self.placed().iter().map(|placement| placement.row).collect();
+        let annotated: Vec<usize> =
+            self.placed().iter().filter_map(|placement| placement.row).collect();
 
         foldable(rows, self.presentation.context)
             .into_iter()
@@ -1259,6 +1311,7 @@ impl Line {
 /// says, and how it is lit.
 struct Boxed<'a> {
     at: u16,
+    across: u16,
     divider: Option<u16>,
     marker: &'static str,
     text: Filling<'a>,
@@ -1330,10 +1383,10 @@ impl Screen<'_> {
                     .bg(Color::from(self.tints.background)),
             );
         }
-        let pane = usize::from(self.pane);
+        let pane = usize::from(boxed.across);
         let base = Style::new().bg(boxed.paper);
 
-        self.buffer.set_style(Rect::new(boxed.at, y, self.pane, 1), base);
+        self.buffer.set_style(Rect::new(boxed.at, y, boxed.across, 1), base);
         self.buffer.set_stringn(boxed.at, y, boxed.marker, pane, base.fg(boxed.marker_ink));
         match boxed.text {
             Filling::Heading(ref heading) => {

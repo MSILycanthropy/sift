@@ -12,7 +12,7 @@ use sift::command::{self, Command};
 use sift::diff::{FileDiff, Side, Source};
 use sift::git::{Content, FileChange, Status};
 use sift::theme::Theme;
-use sift::ui::{Anchor, Location, PEEKING, Presentation, Request, Review, SELECTING};
+use sift::ui::{Anchor, Location, PEEKING, Presentation, Request, Review, SELECTING, Spot};
 
 const PATH: &str = "src/numbers.rs";
 
@@ -95,7 +95,10 @@ impl Driven {
     }
 
     fn line(&self) -> Option<usize> {
-        self.review.cursor().map(|anchor| anchor.line)
+        match self.review.cursor()?.spot {
+            Spot::Line { line, .. } => Some(line),
+            Spot::File => None,
+        }
     }
 
     fn first_shown(&mut self) -> String {
@@ -278,10 +281,7 @@ fn going_to_a_line_lands_on_it() {
     driven.review.go_to_line(23).expect("the fixtures highlight");
     driven.screen();
 
-    assert_eq!(
-        driven.review.cursor(),
-        Some(Anchor { path: PathBuf::from(PATH), side: Side::New, line: 23 })
-    );
+    assert_eq!(driven.review.cursor(), Some(Anchor::line(PATH, Side::New, 23)));
 }
 
 #[test]
@@ -378,10 +378,7 @@ fn the_cursor_on_a_fold_has_no_anchor() {
     driven.plain("o");
 
     assert_eq!(folded, None);
-    assert_eq!(
-        driven.review.cursor(),
-        Some(Anchor { path: PathBuf::from("src/middle.rs"), side: Side::New, line: 1 })
-    );
+    assert_eq!(driven.review.cursor(), Some(Anchor::line("src/middle.rs", Side::New, 1)));
 }
 
 #[test]
@@ -392,14 +389,8 @@ fn shifted_h_and_l_and_shifted_arrows_switch_the_cursors_side() {
         let left = driven.review.cursor();
         driven.typed(&[new]);
 
-        assert_eq!(
-            left,
-            Some(Anchor { path: PathBuf::from("src/other.rs"), side: Side::Old, line: 2 })
-        );
-        assert_eq!(
-            driven.review.cursor(),
-            Some(Anchor { path: PathBuf::from("src/other.rs"), side: Side::New, line: 2 })
-        );
+        assert_eq!(left, Some(Anchor::line("src/other.rs", Side::Old, 2)));
+        assert_eq!(driven.review.cursor(), Some(Anchor::line("src/other.rs", Side::New, 2)));
     }
 }
 

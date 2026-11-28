@@ -97,12 +97,33 @@ impl Default for Presentation {
     }
 }
 
-/// One line of one side of a file, counted from one.
+/// A place in one file: the file as a whole, or one line of one side of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Anchor {
     pub path: std::path::PathBuf,
-    pub side: crate::diff::Side,
-    pub line: usize,
+    pub spot: Spot,
+}
+
+impl Anchor {
+    pub fn file(path: impl Into<std::path::PathBuf>) -> Self {
+        Self { path: path.into(), spot: Spot::File }
+    }
+
+    pub fn line(path: impl Into<std::path::PathBuf>, side: crate::diff::Side, line: usize) -> Self {
+        Self { path: path.into(), spot: Spot::Line { side, line } }
+    }
+}
+
+/// Where in its file an anchor points: at the whole file, above its first
+/// line, or at one line of one side, counted from one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Spot {
+    #[default]
+    File,
+    Line {
+        side: crate::diff::Side,
+        line: usize,
+    },
 }
 
 /// Lines of one side of a file, counted from one.
@@ -113,8 +134,8 @@ pub struct Selection {
     pub lines: std::ops::RangeInclusive<usize>,
 }
 
-/// A heading and a body the host anchors under one line of the diff. Sift
-/// draws them and never reads meaning into them.
+/// A heading and a body the host anchors under one line of the diff, or above
+/// a whole file. Sift draws them and never reads meaning into them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Annotation {
     pub id: String,
