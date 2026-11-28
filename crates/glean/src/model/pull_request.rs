@@ -1,7 +1,5 @@
 //! A pull request: the row it gets in a list, and everything loaded when it is opened.
 
-use std::path::PathBuf;
-
 use hue::Rgb;
 use jiff::Timestamp;
 
@@ -141,6 +139,5 @@ pub struct Details {
     pub assignees: Vec<String>,
     pub participants: Vec<String>,
     pub checks: Vec<Check>,
-    pub viewed: Vec<PathBuf>,
     pub merge_methods: Vec<MergeMethod>,
 }

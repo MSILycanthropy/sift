@@ -1,5 +1,6 @@
 //! The Glean binary.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
@@ -86,6 +87,8 @@ enum Message {
     Counted(glean::github::Result<Counts>),
     Detailed(String, glean::github::Result<Details>),
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
+    Viewed(String, std::result::Result<Vec<PathBuf>, String>),
+    Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
     Tick,
 }
 
@@ -157,6 +160,7 @@ fn list(arguments: Arguments) -> Result<()> {
         opening: None,
         reviewing: None,
         comparison: None,
+        viewed: None,
         diff: Diff { keymap: reviewing, presentation: config.diff.presentation(), theme },
     };
 
@@ -193,7 +197,7 @@ fn handle(
 ) -> Result<bool> {
     match message {
         Message::Terminal(Event::Key(key)) if screen.reviewing() => {
-            return screen.review(key, session);
+            return screen.review(key, session, loader);
         }
         Message::Terminal(Event::Key(key)) if screen.page.is_some() => {
             return Ok(screen.paged(key, loader));
@@ -201,6 +205,14 @@ fn handle(
         Message::Terminal(Event::Mouse(mouse)) => screen.moused(mouse, loader)?,
         Message::Detailed(id, detailed) => screen.detailed(&id, detailed)?,
         Message::Opened(pull_request, opened) => screen.opened(*pull_request, opened)?,
+        Message::Viewed(id, viewed) => screen.viewed(id, viewed),
+        Message::Marked { id, path, viewed, refused } => {
+            if let Some(reviewing) =
+                screen.reviewing.as_mut().filter(|read| read.pull_request().id == id)
+            {
+                reviewing.marked(&path, viewed, refused);
+            }
+        }
         Message::Terminal(Event::Key(key)) => {
             let shown = screen.listing.filter();
             let asked = screen.key(key);
@@ -360,6 +372,33 @@ impl Loader {
             .expect("the detail thread cannot fail to start");
     }
 
+    fn viewed(&self, pull_request: &PullRequest) {
+        let (client, repository, sender) =
+            (self.client.clone(), self.repository.clone(), self.sender.clone());
+        let (id, number) = (pull_request.id.clone(), pull_request.number);
+        thread::Builder::new()
+            .name("viewed".to_owned())
+            .spawn(move || {
+                let viewed = client.viewed(&repository, number).map_err(|error| error.to_string());
+                let _ = sender.send(Message::Viewed(id, viewed));
+            })
+            .expect("the viewed thread cannot fail to start");
+    }
+
+    fn mark(&self, pull_request: PullRequest, path: PathBuf, viewed: bool) {
+        let (client, sender) = (self.client.clone(), self.sender.clone());
+        thread::Builder::new()
+            .name("mark".to_owned())
+            .spawn(move || {
+                let refused = client.mark(&pull_request, &path, viewed).err().map(|error| {
+                    let marking = if viewed { "mark" } else { "unmark" };
+                    format!("could not {marking} {}: {error}", path.display())
+                });
+                let _ = sender.send(Message::Marked { id: pull_request.id, path, viewed, refused });
+            })
+            .expect("the mark thread cannot fail to start");
+    }
+
     fn count(&self) {
         let (client, repository, sender) =
             (self.client.clone(), self.repository.clone(), self.sender.clone());
@@ -423,6 +462,7 @@ struct Screen {
     opening: Option<String>,
     reviewing: Option<Reviewing>,
     comparison: Option<Comparison>,
+    viewed: Option<(String, std::result::Result<Vec<PathBuf>, String>)>,
     diff: Diff,
 }
 
@@ -600,6 +640,9 @@ impl Screen {
             }
             Some(page::Action::Reload) => {
                 loader.detail(page.conversation.pull_request());
+                if self.reviewing.is_some() {
+                    loader.viewed(page.conversation.pull_request());
+                }
                 page.notice = Some("reloading…".to_owned());
             }
             Some(page::Action::Files) => self.files(loader),
@@ -629,6 +672,7 @@ impl Screen {
             Ok(checkout) => {
                 page.notice = Some(format!("fetching #{}…", pull_request.number));
                 self.opening = Some(pull_request.id.clone());
+                loader.viewed(&pull_request);
                 loader.open(pull_request, checkout.clone());
             }
             Err(reason) => page.notice = Some(reason.clone()),
@@ -675,6 +719,9 @@ impl Screen {
                 }
                 self.files = true;
                 self.reviewing = Some(reviewing);
+                if let Some((id, viewed)) = self.viewed.take() {
+                    self.viewed(id, viewed);
+                }
             }
             Err(reason) => match &mut self.page {
                 Some(page) => page.notice = Some(reason),
@@ -685,7 +732,19 @@ impl Screen {
         Ok(())
     }
 
-    fn review(&mut self, key: KeyEvent, session: &mut Session) -> Result<bool> {
+    fn viewed(&mut self, id: String, viewed: std::result::Result<Vec<PathBuf>, String>) {
+        let Some(reviewing) = self.reviewing.as_mut().filter(|read| read.pull_request().id == id)
+        else {
+            self.viewed = Some((id, viewed));
+            return;
+        };
+        match viewed {
+            Ok(paths) => reviewing.viewed(paths),
+            Err(reason) => reviewing.notify(format!("could not read viewed marks: {reason}")),
+        }
+    }
+
+    fn review(&mut self, key: KeyEvent, session: &mut Session, loader: &Loader) -> Result<bool> {
         let Some(reviewing) = &mut self.reviewing else {
             return Ok(false);
         };
@@ -709,6 +768,9 @@ impl Screen {
                 Ok(()) => format!("copied {text}"),
                 Err(error) => error.to_string(),
             }),
+            Asked::Mark { path, viewed } => {
+                loader.mark(reviewing.pull_request().clone(), path, viewed);
+            }
             Asked::Peek { path, line } => {
                 let read = match (&self.checkout, &self.comparison) {
                     (Ok(checkout), Some(comparison)) => {

@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
 use glean::github::{Client, Error, Page, Result};
@@ -411,4 +412,76 @@ fn a_pull_request_github_does_not_have_is_an_error() {
 fn no_ids_ask_nothing_of_github() {
     let (client, _server) = answering(200, STANDINGS);
     assert_eq!(client.standings(&[]).into_iter().count(), 0);
+}
+
+fn files(nodes: &str, next: Option<&str>) -> String {
+    let (more, cursor) = match next {
+        Some(cursor) => (true, format!(r#""{cursor}""#)),
+        None => (false, "null".to_owned()),
+    };
+
+    format!(
+        r#"{{"data":{{"repository":{{"pullRequest":{{"files":{{"pageInfo":{{"hasNextPage":{more},"endCursor":{cursor}}},"nodes":[{nodes}]}}}}}}}}}}"#
+    )
+}
+
+fn file(path: &str, state: &str) -> String {
+    format!(r#"{{"path":"{path}","viewerViewedState":"{state}"}}"#)
+}
+
+#[test]
+fn only_files_still_marked_viewed_are_read_as_viewed() {
+    let nodes =
+        [file("src/a.rs", "VIEWED"), file("src/b.rs", "UNVIEWED"), file("src/c.rs", "DISMISSED")]
+            .join(",");
+    let (client, _server) = answering(200, files(&nodes, None));
+
+    assert_eq!(client.viewed(&sift(), 42).expect("the files read"), [PathBuf::from("src/a.rs")]);
+}
+
+#[test]
+fn viewed_files_are_read_a_page_at_a_time_until_there_are_no_more() {
+    let (client, server) = serving(2, |body| {
+        let answer = match body["variables"]["after"].as_str() {
+            None => files(&file("src/a.rs", "VIEWED"), Some("Y3Vyc29y")),
+            Some(_) => files(&file("src/z.rs", "VIEWED"), None),
+        };
+        (200, answer)
+    });
+    let viewed = client.viewed(&sift(), 42).expect("the files read");
+    let asked = server.join().expect("the server answers");
+
+    assert_eq!(viewed, [PathBuf::from("src/a.rs"), PathBuf::from("src/z.rs")]);
+    assert_eq!(asked[0].body["variables"]["after"], serde_json::Value::Null);
+    assert_eq!(asked[1].body["variables"]["after"], "Y3Vyc29y");
+}
+
+fn marking(viewed: bool) -> serde_json::Value {
+    let answer = r#"{"data":{"markFileAsViewed":{"clientMutationId":null}}}"#;
+    let (client, server) = answering(200, answer);
+    let pull_request = listed(Filter::Open).remove(0);
+    client.mark(&pull_request, Path::new("src/a.rs"), viewed).expect("the mark lands");
+    let asked = server.join().expect("the server answers").remove(0);
+
+    assert_eq!(asked.body["variables"]["pullRequest"], pull_request.id.as_str());
+    asked.body["variables"].clone()
+}
+
+#[test]
+fn marking_a_file_names_the_pull_request_the_path_and_which_way() {
+    let marked = marking(true);
+    let unmarked = marking(false);
+
+    assert_eq!((&marked["path"], &marked["viewed"]), (&"src/a.rs".into(), &true.into()));
+    assert_eq!((&unmarked["path"], &unmarked["viewed"]), (&"src/a.rs".into(), &false.into()));
+}
+
+#[test]
+fn a_mark_github_refuses_fails_with_githubs_reason() {
+    let refused = r#"{"data":{"markFileAsViewed":null},"errors":[{"type":"UNPROCESSABLE","path":["markFileAsViewed"],"message":"Filepath must be part of pull request"}]}"#;
+    let (client, _server) = answering(200, refused);
+    let pull_request = listed(Filter::Open).remove(0);
+    let error = client.mark(&pull_request, Path::new("no/such"), true).expect_err("it is refused");
+
+    assert_eq!(error.to_string(), "GitHub: Filepath must be part of pull request");
 }

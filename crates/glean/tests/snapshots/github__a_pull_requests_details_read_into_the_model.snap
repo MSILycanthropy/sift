@@ -235,7 +235,6 @@ Details {
             url: None,
         },
     ],
-    viewed: [],
     merge_methods: [
         Squash,
         Rebase,

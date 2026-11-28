@@ -143,7 +143,6 @@ fn details() -> Details {
             Check { name: "clippy".to_owned(), state: CheckState::Passed, url: None },
             Check { name: "test".to_owned(), state: CheckState::Running, url: None },
         ],
-        viewed: Vec::new(),
         merge_methods: Vec::new(),
     }
 }

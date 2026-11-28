@@ -1,6 +1,6 @@
 //! A pull request's diff on screen: Sift's review inside Glean's footer, palette and keys.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use hints::Footer;
 use keys::{Key, Keymap, Pending, Pressed};
@@ -33,6 +33,10 @@ pub enum Asked {
     Quit,
     Browse,
     Copy(String),
+    Mark {
+        path: PathBuf,
+        viewed: bool,
+    },
     Peek {
         path: PathBuf,
         line: Option<usize>,
@@ -40,12 +44,15 @@ pub enum Asked {
 }
 
 /// A pull request under review: its changes in Sift's review, the palette
-/// over it, the footer under it, and the keys that reach them.
+/// over it, the footer under it, and the keys that reach them. It counts the
+/// viewed marks on their way to the forge, since what the forge says about
+/// marks is stale until they have all landed.
 pub struct Reviewing {
     heading: Heading,
     review: Review,
     files: Vec<PathBuf>,
     outdated: Vec<PathBuf>,
+    marking: usize,
     palette: Picker<Target>,
     picking: &'static str,
     keymap: Keymap<Action>,
@@ -70,6 +77,7 @@ impl Reviewing {
             review: Review::new(changes.changes, presentation, theme)?,
             files: changes.files,
             outdated: Vec::new(),
+            marking: 0,
             palette: Picker::new(tints.picker()),
             picking: COMMANDS,
             keymap,
@@ -96,6 +104,30 @@ impl Reviewing {
             .collect();
 
         self.review.annotate(reading.annotations(threads))
+    }
+
+    pub fn viewed(&mut self, paths: Vec<PathBuf>) {
+        if self.marking == 0 {
+            self.review.replace_viewed(paths);
+        }
+    }
+
+    pub fn marked(&mut self, path: &Path, viewed: bool, refused: Option<String>) {
+        self.marking = self.marking.saturating_sub(1);
+        let Some(reason) = refused else {
+            return;
+        };
+        let mut kept: Vec<PathBuf> = self
+            .review
+            .paths()
+            .into_iter()
+            .filter(|kept| kept != path && self.review.is_viewed(kept))
+            .collect();
+        if !viewed {
+            kept.push(path.to_path_buf());
+        }
+        self.review.replace_viewed(kept);
+        self.notice = Some(reason);
     }
 
     pub fn peek(&mut self, path: PathBuf, content: &Content, line: Option<usize>) -> Result<()> {
@@ -146,7 +178,7 @@ impl Reviewing {
         match action {
             Action::Diff(command) => {
                 let request = self.review.repeated(command, count)?;
-                return Ok(Self::answer(request));
+                return Ok(self.answer(request));
             }
             Action::Palette => self.pick(COMMANDS, diff::commands(&self.keymap, &holding)),
             Action::GoToLine => self.pick(LINES, diff::commands(&self.keymap, &holding)),
@@ -174,17 +206,23 @@ impl Reviewing {
             }
             Target::File(path) => {
                 let line = sift::frame::located(query).1;
-                Ok(Self::answer(self.review.show(&path, line)?))
+                let request = self.review.show(&path, line)?;
+                Ok(self.answer(request))
             }
         }
     }
 
-    fn answer(request: Request) -> Asked {
-        match request {
-            Request::Copy(text) => Asked::Copy(text),
-            Request::Open { path, line } => Asked::Peek { path, line },
-            Request::Nothing | Request::Viewed(_) | Request::Unviewed(_) => Asked::Nothing,
-        }
+    fn answer(&mut self, request: Request) -> Asked {
+        let (path, viewed) = match request {
+            Request::Copy(text) => return Asked::Copy(text),
+            Request::Open { path, line } => return Asked::Peek { path, line },
+            Request::Nothing => return Asked::Nothing,
+            Request::Viewed(path) => (path, true),
+            Request::Unviewed(path) => (path, false),
+        };
+        self.marking += 1;
+
+        Asked::Mark { path, viewed }
     }
 
     fn footer(&self) -> Footer {

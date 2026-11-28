@@ -1,0 +1,8 @@
+mutation Marking($pullRequest: ID!, $path: String!, $viewed: Boolean!) {
+  markFileAsViewed(input: { pullRequestId: $pullRequest, path: $path }) @include(if: $viewed) {
+    clientMutationId
+  }
+  unmarkFileAsViewed(input: { pullRequestId: $pullRequest, path: $path }) @skip(if: $viewed) {
+    clientMutationId
+  }
+}

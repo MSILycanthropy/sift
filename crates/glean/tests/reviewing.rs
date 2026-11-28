@@ -1,6 +1,6 @@
 //! That a pull request's diff is drawn in Glean's frame, and that its keys ask the right things of the program.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use glean::checkout::Changes;
 use glean::diff;
@@ -271,4 +271,70 @@ fn a_notice_takes_the_footers_left_until_the_next_key() {
 
     press(&mut reviewing, "j");
     assert!(!screen(&mut reviewing, 100, 18).contains("copied src/total.rs"));
+}
+
+#[test]
+fn marking_a_file_viewed_asks_the_program_to_tell_the_forge() {
+    let mut reviewing = reviewing();
+
+    assert_eq!(
+        press(&mut reviewing, "x"),
+        Asked::Mark { path: PathBuf::from("src/other.rs"), viewed: true }
+    );
+    assert_eq!(press(&mut reviewing, "[u"), Asked::Nothing);
+}
+
+#[test]
+fn unmarking_a_file_asks_the_program_to_take_the_mark_away() {
+    let mut reviewing = reviewing();
+    reviewing.viewed(vec![PathBuf::from("src/other.rs")]);
+
+    assert_eq!(
+        press(&mut reviewing, "x"),
+        Asked::Mark { path: PathBuf::from("src/other.rs"), viewed: false }
+    );
+}
+
+#[test]
+fn files_the_forge_says_are_viewed_arrive_marked() {
+    let mut reviewing = reviewing();
+    reviewing.viewed(vec![PathBuf::from("src/total.rs")]);
+
+    assert!(screen(&mut reviewing, 100, 22).contains("2 files · 1 viewed"));
+}
+
+#[test]
+fn what_the_forge_says_is_ignored_while_a_mark_is_on_its_way() {
+    let mut reviewing = reviewing();
+    press(&mut reviewing, "x");
+    reviewing.viewed(Vec::new());
+    let waiting = screen(&mut reviewing, 100, 22);
+    reviewing.marked(Path::new("src/other.rs"), true, None);
+    reviewing.viewed(Vec::new());
+
+    assert!(waiting.contains("2 files · 1 viewed"), "{waiting}");
+    assert!(!screen(&mut reviewing, 100, 22).contains("viewed ·"));
+}
+
+#[test]
+fn a_mark_the_forge_refuses_is_taken_back_and_the_footer_says_why() {
+    let mut reviewing = reviewing();
+    press(&mut reviewing, "x");
+    reviewing.marked(Path::new("src/other.rs"), true, Some("could not mark it".to_owned()));
+    let drawn = screen(&mut reviewing, 100, 22);
+
+    assert!(drawn.contains("could not mark it"), "{drawn}");
+    press(&mut reviewing, "j");
+    assert!(!screen(&mut reviewing, 100, 22).contains("1 viewed"));
+}
+
+#[test]
+fn an_unmark_the_forge_refuses_puts_the_mark_back() {
+    let mut reviewing = reviewing();
+    reviewing.viewed(vec![PathBuf::from("src/other.rs")]);
+    press(&mut reviewing, "x");
+    reviewing.marked(Path::new("src/other.rs"), false, Some("could not unmark it".to_owned()));
+    press(&mut reviewing, "j");
+
+    assert!(screen(&mut reviewing, 100, 22).contains("2 files · 1 viewed"));
 }

@@ -275,7 +275,6 @@ impl Found {
                 .map(|login| printable(login.login))
                 .collect(),
             checks,
-            viewed: Vec::new(),
             merge_methods,
         })
     }

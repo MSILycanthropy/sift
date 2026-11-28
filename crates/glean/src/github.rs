@@ -4,8 +4,10 @@ mod client;
 mod commits;
 mod counts;
 mod details;
+mod marking;
 mod pull_requests;
 mod standings;
+mod viewed;
 
 pub use client::Client;
 pub use pull_requests::{Cursor, Page};
