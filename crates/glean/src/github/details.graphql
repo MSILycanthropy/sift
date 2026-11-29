@@ -3,9 +3,15 @@ query Details($owner: String!, $name: String!, $number: Int!) {
     mergeCommitAllowed
     squashMergeAllowed
     rebaseMergeAllowed
+    autoMergeAllowed
     pullRequest(number: $number) {
       body
       authorAssociation
+      state
+      isDraft
+      autoMergeRequest {
+        mergeMethod
+      }
       reviews(states: PENDING, first: 1) {
         nodes {
           id

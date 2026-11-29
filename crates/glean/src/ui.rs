@@ -16,7 +16,7 @@ mod reviewing;
 pub use age::ago;
 pub use colors::Colors;
 pub use composer::{Composer, Subject, Written};
-pub use conversation::Conversation;
+pub use conversation::{Conversation, Keys};
 pub use discussion::{Discussion, Reading};
 pub use heading::{Heading, Tab};
 pub use listing::Listing;

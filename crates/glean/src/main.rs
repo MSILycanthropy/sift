@@ -13,11 +13,14 @@ use glean::config::Config;
 use glean::diff;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
-use glean::model::{Counts, Details, Filter, PullRequest, Repository, Standing, Verdict};
+use glean::model::{
+    Counts, Details, Filter, MergeMethod, Mergeability, PullRequest, Repository, Standing, State,
+    Verdict,
+};
 use glean::page;
 use glean::requests::{Request, Requests};
 use glean::ui::{
-    Asked, Colors, Composer, Conversation, Heading, Listing, Reviewing, Subject, Tab, Written,
+    Asked, Colors, Composer, Conversation, Heading, Keys, Listing, Reviewing, Subject, Tab, Written,
 };
 use hints::Footer;
 use host::{Event, Session};
@@ -91,6 +94,19 @@ enum Write {
     Review { pending: Option<String>, verdict: Verdict, body: String },
     Discard { review: String },
     Delete { comment: String },
+    Merge(MergeMethod),
+    Automerge(Option<MergeMethod>),
+    Close(bool),
+    Draft(bool),
+}
+
+/// What follows a write once GitHub has answered: taking a thread back to
+/// where it stood if it was refused, or asking for the list again if it
+/// landed.
+enum After {
+    Nothing,
+    Undo(String, bool),
+    Relist,
 }
 
 /// What a row of the review picker does: submit with a verdict, ask before
@@ -98,6 +114,7 @@ enum Write {
 enum Choice {
     Submit(Verdict),
     Discard,
+    Close,
     Do(Write),
     Nothing,
 }
@@ -113,7 +130,7 @@ enum Message {
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Viewed(String, std::result::Result<Vec<PathBuf>, String>),
     Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
-    Wrote { id: String, done: &'static str, refused: Option<String>, undo: Option<(String, bool)> },
+    Wrote { id: String, done: &'static str, refused: Option<String>, after: After },
     Tick,
 }
 
@@ -235,8 +252,8 @@ fn handle(
                 composer.paste(&text);
             }
         }
-        Message::Wrote { id, done, refused, undo } => {
-            screen.wrote(&id, done, refused, undo, loader);
+        Message::Wrote { id, done, refused, after } => {
+            screen.wrote(&id, done, refused, after, loader);
         }
         Message::Terminal(Event::Key(key)) if screen.reviewing() => {
             return screen.review(key, session, loader);
@@ -443,9 +460,10 @@ impl Loader {
 
     fn write(&self, pull_request: PullRequest, write: Write) {
         let (client, sender) = (self.client.clone(), self.sender.clone());
-        let undo = match &write {
-            Write::Resolve { thread, resolved } => Some((thread.clone(), !resolved)),
-            _ => None,
+        let after = match &write {
+            Write::Resolve { thread, resolved } => After::Undo(thread.clone(), !resolved),
+            Write::Merge(_) | Write::Close(_) | Write::Draft(_) => After::Relist,
+            _ => After::Nothing,
         };
         thread::Builder::new()
             .name("write".to_owned())
@@ -469,9 +487,20 @@ impl Loader {
                     ),
                     Write::Discard { review } => ("review discarded", client.discard(review)),
                     Write::Delete { comment } => ("comment deleted", client.delete(comment)),
+                    Write::Merge(method) => ("merged", client.merge(&pull_request, *method)),
+                    Write::Automerge(Some(method)) => {
+                        ("auto-merge is on", client.automerge(&pull_request, Some(*method)))
+                    }
+                    Write::Automerge(None) => {
+                        ("auto-merge is off", client.automerge(&pull_request, None))
+                    }
+                    Write::Close(true) => ("closed", client.close(&pull_request, true)),
+                    Write::Close(false) => ("reopened", client.close(&pull_request, false)),
+                    Write::Draft(true) => ("converted to draft", client.draft(&pull_request, true)),
+                    Write::Draft(false) => ("ready for review", client.draft(&pull_request, false)),
                 };
                 let refused = written.err().map(|error| error.to_string());
-                let _ = sender.send(Message::Wrote { id: pull_request.id, done, refused, undo });
+                let _ = sender.send(Message::Wrote { id: pull_request.id, done, refused, after });
             })
             .expect("the write thread cannot fail to start");
     }
@@ -681,6 +710,7 @@ impl Screen {
                     self.confirm("discard", "Yes, discard it", Write::Discard { review });
                 }
             }
+            Choice::Close => self.confirm("close", "Yes, close it", Write::Close(true)),
             Choice::Do(write) => {
                 if let Some(pull_request) = self.pull_request() {
                     loader.write(pull_request, write);
@@ -717,16 +747,16 @@ impl Screen {
         id: &str,
         done: &'static str,
         refused: Option<String>,
-        undo: Option<(String, bool)>,
-        loader: &Loader,
+        after: After,
+        loader: &mut Loader,
     ) {
         let Some(pull_request) = self.pull_request().filter(|shown| shown.id == id) else {
             return;
         };
-        if let (Some(_), Some((thread, resolved))) = (&refused, undo) {
-            self.settle(&thread, resolved);
-        }
         if let Some(reason) = refused {
+            if let After::Undo(thread, resolved) = after {
+                self.settle(&thread, resolved);
+            }
             if let Some(composer) = &mut self.composer {
                 composer.refuse();
             }
@@ -738,6 +768,63 @@ impl Screen {
         }
         self.tell(done.to_owned());
         loader.detail(&pull_request);
+        if matches!(after, After::Relist) {
+            let filter = self.listing.filter();
+            loader.reload(filter, self.listing.listed(filter));
+            loader.count();
+        }
+    }
+
+    fn land(&mut self) {
+        let Some(page) = &mut self.page else {
+            return;
+        };
+        let details = page.conversation.details();
+        let pull_request = page.conversation.pull_request();
+        let named = |method: MergeMethod| match method {
+            MergeMethod::Merge => "a merge commit",
+            MergeMethod::Squash => "squash",
+            MergeMethod::Rebase => "rebase",
+        };
+        let conflicting = pull_request
+            .standing
+            .as_ref()
+            .is_some_and(|standing| standing.mergeability == Mergeability::Conflicting);
+        let mut entries = Vec::new();
+        match pull_request.state {
+            State::Merged => {
+                page.notice = Some("this pull request is already merged".to_owned());
+                return;
+            }
+            State::Closed => {
+                entries.push(Entry::new(Choice::Do(Write::Close(false)), "Reopen pull request"));
+            }
+            State::Draft => {
+                entries.push(Entry::new(Choice::Do(Write::Draft(false)), "Ready for review"));
+            }
+            State::Open => {
+                let methods = details.merge_methods.iter().copied();
+                for method in methods.clone().filter(|_| !conflicting) {
+                    let label = format!("Merge now: {}", named(method));
+                    entries.push(Entry::new(Choice::Do(Write::Merge(method)), label));
+                }
+                if details.auto_merge.is_some() {
+                    let off = Choice::Do(Write::Automerge(None));
+                    entries.push(Entry::new(off, "Turn auto-merge off"));
+                } else if details.auto_merge_allowed {
+                    for method in methods {
+                        let label = format!("Auto-merge when ready: {}", named(method));
+                        let on = Choice::Do(Write::Automerge(Some(method)));
+                        entries.push(Entry::new(on, label));
+                    }
+                }
+                entries.push(Entry::new(Choice::Do(Write::Draft(true)), "Convert to draft"));
+            }
+        }
+        if matches!(pull_request.state, State::Open | State::Draft) {
+            entries.push(Entry::new(Choice::Close, "Close pull request"));
+        }
+        self.choosing.open("merge", entries);
     }
 
     fn reviewing(&self) -> bool {
@@ -807,8 +894,11 @@ impl Screen {
         }
         conversation.highlight(self.diff.theme.syntax.clone());
         conversation.present(self.diff.presentation);
-        conversation
-            .label(page::key(&self.paging, "reply"), page::key(&self.paging, "resolve-thread"));
+        conversation.label(Keys {
+            reply: page::key(&self.paging, "reply"),
+            resolve: page::key(&self.paging, "resolve-thread"),
+            merge: page::key(&self.paging, "merge"),
+        });
         self.page = Some(Viewing {
             conversation,
             palette: Picker::new(self.tints.picker()),
@@ -833,6 +923,7 @@ impl Screen {
         }
         if let Some(reviewing) = self.reviewing.as_mut().filter(|read| read.pull_request().id == id)
         {
+            reviewing.head(page.conversation.heading());
             reviewing.discuss(&page.conversation.reading(), page.conversation.threads())?;
         }
 
@@ -923,6 +1014,10 @@ impl Screen {
                 }
             }
             Some(page::Action::Approve) => self.write_on(Subject::Review(Verdict::Approve)),
+            Some(page::Action::Merge) => self.land(),
+            Some(page::Action::Close) => {
+                self.confirm("close", "Yes, close it", Write::Close(true));
+            }
             Some(moving @ (page::Action::Next | page::Action::Previous)) => {
                 for _ in 0..count.unwrap_or(1) {
                     page.conversation.run(moving);

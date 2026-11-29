@@ -121,6 +121,10 @@ impl Reviewing {
         &self.heading.pull_request
     }
 
+    pub fn head(&mut self, heading: Heading) {
+        self.heading = heading;
+    }
+
     pub fn notify(&mut self, notice: impl Into<String>) {
         self.notice = Some(notice.into());
     }

@@ -1,0 +1,9 @@
+mutation Automerging($pullRequest: ID!, $method: PullRequestMergeMethod, $enabled: Boolean!) {
+  enablePullRequestAutoMerge(input: { pullRequestId: $pullRequest, mergeMethod: $method })
+    @include(if: $enabled) {
+    clientMutationId
+  }
+  disablePullRequestAutoMerge(input: { pullRequestId: $pullRequest }) @skip(if: $enabled) {
+    clientMutationId
+  }
+}

@@ -16,8 +16,8 @@ use sift::theme::Theme;
 use sift::ui::{Draw, Excerpt, Mode, Presentation};
 
 use crate::model::{
-    Activity, Change, ChangeKind, Check, CheckState, Commit, Details, Mergeability, Placement,
-    PullRequest, Repository, ReviewDecision, ReviewState, Role, State, Thread,
+    Activity, Change, ChangeKind, Check, CheckState, Commit, Details, MergeMethod, Mergeability,
+    Placement, PullRequest, Repository, ReviewDecision, ReviewState, Role, State, Thread,
 };
 use crate::page::{self, Action};
 use crate::ui::{Colors, Heading, Markdown, Pill, Reading, Subject, Tab, ago, icon};
@@ -60,6 +60,14 @@ struct Post {
     tags: Vec<&'static str>,
 }
 
+/// The keys the page's buttons name beside them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Keys {
+    pub reply: String,
+    pub resolve: String,
+    pub merge: String,
+}
+
 /// Something on the timeline a click presses: the lines and columns of the
 /// timeline it covers, the entry it belongs to, and what pressing it does.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -100,7 +108,7 @@ pub struct Conversation {
     height: usize,
     area: Rect,
     main: Rect,
-    keys: (String, String),
+    keys: Keys,
     buttons: Vec<Button>,
     hover: Option<Position>,
     viewer: Option<String>,
@@ -130,7 +138,7 @@ impl Conversation {
             height: 1,
             area: Rect::default(),
             main: Rect::default(),
-            keys: (String::new(), String::new()),
+            keys: Keys::default(),
             buttons: Vec::new(),
             hover: None,
             viewer: None,
@@ -158,6 +166,9 @@ impl Conversation {
         self.entries = self.arranged(&details);
         self.folded.resize(self.entries.len(), false);
         self.cursor = self.cursor.min(self.entries.len().saturating_sub(1));
+        if let Some(state) = details.state {
+            self.pull_request.state = state;
+        }
         self.details = details;
         self.written.clear();
         self.progress = Progress::Loaded;
@@ -239,6 +250,8 @@ impl Conversation {
             | Action::Resolve
             | Action::Submit
             | Action::Approve
+            | Action::Merge
+            | Action::Close
             | Action::Delete
             | Action::Files
             | Action::Browse
@@ -368,8 +381,12 @@ impl Conversation {
         }
     }
 
-    pub fn label(&mut self, reply: String, resolve: String) {
-        self.keys = (reply, resolve);
+    pub fn label(&mut self, keys: Keys) {
+        self.keys = keys;
+    }
+
+    pub const fn details(&self) -> &Details {
+        &self.details
     }
 
     pub fn resolve(&mut self, id: &str, resolved: bool) {
@@ -611,7 +628,26 @@ impl Conversation {
                     lines.push(self.event(glyph, color, &change.actor, &words, selected));
                 }
                 Entry::Merge => {
-                    lines.extend(self.shut(self.merge(selected, width), folded, width, 1));
+                    let drawn = self.shut(self.merge(selected, width), folded, width, 1);
+                    if let (false, Some((primary, secondary))) = (folded, self.landing()) {
+                        let line = lines.len() + drawn.len() - 2;
+                        let after = RAILED + primary.len() + 2 + self.keys.merge.len() + 3;
+                        buttons.push(Button {
+                            entry: index,
+                            lines: line..line + 1,
+                            columns: RAILED..RAILED + primary.len(),
+                            action: Action::Merge,
+                        });
+                        if let Some(secondary) = secondary {
+                            buttons.push(Button {
+                                entry: index,
+                                lines: line..line + 1,
+                                columns: after..after + secondary.len(),
+                                action: Action::Close,
+                            });
+                        }
+                    }
+                    lines.extend(drawn);
                 }
             }
         }
@@ -894,7 +930,7 @@ impl Conversation {
             field.lid(),
             field.split(
                 vec![Span::styled("Reply…", self.muted())],
-                vec![Span::styled(self.keys.0.clone(), self.faint())],
+                vec![Span::styled(self.keys.reply.clone(), self.faint())],
             ),
             field.bottom(),
         ];
@@ -906,7 +942,7 @@ impl Conversation {
             .bg(Color::from(self.colors.tints.gutter));
         lines.push(frame.row(vec![
             Span::styled(button, pressed),
-            Span::styled(format!("  {}", self.keys.1), self.faint()),
+            Span::styled(format!("  {}", self.keys.resolve), self.faint()),
         ]));
         lines.push(frame.bottom());
 
@@ -1046,6 +1082,7 @@ impl Conversation {
                 format!("This pull request is {}", word.to_lowercase()),
                 String::new(),
             );
+            lines.extend(self.landing_row(&frame));
             lines.push(frame.bottom());
             return lines;
         }
@@ -1109,12 +1146,49 @@ impl Conversation {
             }
             Some(Mergeability::Unknown) | None => {}
         }
+        if let Some(method) = self.details.auto_merge {
+            say(icon::RUNNING, waiting, "Auto-merge is on".to_owned(), queued(method).to_owned());
+        }
         if lines.len() == 1 {
             lines.push(frame.row(vec![Span::styled("Nothing known yet.", self.muted())]));
         }
+        lines.extend(self.landing_row(&frame));
         lines.push(frame.bottom());
 
         lines
+    }
+
+    fn landing(&self) -> Option<(&'static str, Option<&'static str>)> {
+        match self.pull_request.state {
+            State::Merged => None,
+            State::Closed => Some((" Reopen pull request ", None)),
+            State::Draft => Some((" Ready for review ", Some(" Close pull request "))),
+            State::Open => Some((" Merge pull request ", Some(" Close pull request "))),
+        }
+    }
+
+    fn landing_row(&self, frame: &Frame) -> Vec<Line<'static>> {
+        let Some((primary, secondary)) = self.landing() else {
+            return Vec::new();
+        };
+        let tints = self.colors.tints;
+        let plain = Style::new().fg(Color::from(tints.foreground)).bg(Color::from(tints.gutter));
+        let standing = self.pull_request.standing.as_ref();
+        let blocked =
+            standing.is_some_and(|standing| standing.mergeability == Mergeability::Conflicting);
+        let ready = self.pull_request.state == State::Open && !blocked;
+        let leading = if ready {
+            Style::new().fg(Color::from(tints.background)).bg(Color::from(tints.added_text))
+        } else {
+            plain
+        };
+        let mut row = vec![
+            Span::styled(primary, leading),
+            Span::styled(format!("  {}   ", self.keys.merge), self.faint()),
+        ];
+        row.extend(secondary.map(|secondary| Span::styled(secondary, plain)));
+
+        vec![frame.rule(), frame.row(row)]
     }
 
     fn sidebar(&self, area: Rect, buffer: &mut Buffer) {
@@ -1432,6 +1506,14 @@ fn hashed(text: &str) -> u64 {
     text.hash(&mut hasher);
 
     hasher.finish()
+}
+
+fn queued(method: MergeMethod) -> &'static str {
+    match method {
+        MergeMethod::Merge => "with a merge commit",
+        MergeMethod::Squash => "squashed",
+        MergeMethod::Rebase => "rebased",
+    }
 }
 
 fn pressing(thread: &Thread) -> &'static str {

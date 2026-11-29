@@ -85,6 +85,8 @@ fn shift_s_submits_the_review_anywhere_and_shift_d_deletes_only_on_a_thread() {
 
     assert_eq!(press("S", &[]), command(Action::Submit));
     assert_eq!(press("A", &[]), command(Action::Approve));
+    assert_eq!(press("M", &[]), command(Action::Merge));
+    assert_eq!(page::key(&keymap, "close"), "");
     assert_eq!(page::key(&keymap, "resolve-thread"), "R");
     assert_eq!(press("D", &[page::THREAD]), command(Action::Delete));
     assert_eq!(press("D", &[]), Pressed::Nothing);

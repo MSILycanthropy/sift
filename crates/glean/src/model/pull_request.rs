@@ -142,4 +142,7 @@ pub struct Details {
     pub participants: Vec<String>,
     pub checks: Vec<Check>,
     pub merge_methods: Vec<MergeMethod>,
+    pub state: Option<State>,
+    pub auto_merge: Option<MergeMethod>,
+    pub auto_merge_allowed: bool,
 }

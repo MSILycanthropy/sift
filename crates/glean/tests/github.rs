@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
 use glean::github::{Client, Error, Page, Result};
-use glean::model::{Counts, Filter, PullRequest, Repository, Standing, Verdict};
+use glean::model::{Counts, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict};
 use jiff::Timestamp;
 use sift::diff::Side;
 
@@ -594,4 +594,33 @@ fn discarding_names_the_review_and_deleting_names_the_comment() {
 
     assert_eq!(discarded["review"], "PRR_1");
     assert_eq!(deleted["comment"], "PRRC_1");
+}
+
+#[test]
+fn merging_names_the_pull_request_and_the_method() {
+    let asked = written(|client, pull_request| client.merge(pull_request, MergeMethod::Squash));
+
+    assert_eq!(asked["pullRequest"], listed(Filter::Open).remove(0).id.as_str());
+    assert_eq!(asked["method"], "SQUASH");
+}
+
+#[test]
+fn auto_merge_is_turned_on_with_a_method_and_off_without_one() {
+    let on =
+        written(|client, pull_request| client.automerge(pull_request, Some(MergeMethod::Rebase)));
+    let off = written(|client, pull_request| client.automerge(pull_request, None));
+
+    assert_eq!((&on["method"], &on["enabled"]), (&"REBASE".into(), &true.into()));
+    assert_eq!((&off["method"], &off["enabled"]), (&serde_json::Value::Null, &false.into()));
+}
+
+#[test]
+fn closing_and_drafting_say_which_way() {
+    let closed = written(|client, pull_request| client.close(pull_request, true));
+    let reopened = written(|client, pull_request| client.close(pull_request, false));
+    let drafted = written(|client, pull_request| client.draft(pull_request, true));
+    let ready = written(|client, pull_request| client.draft(pull_request, false));
+
+    assert_eq!((&closed["closed"], &reopened["closed"]), (&true.into(), &false.into()));
+    assert_eq!((&drafted["draft"], &ready["draft"]), (&true.into(), &false.into()));
 }

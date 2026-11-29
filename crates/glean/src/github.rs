@@ -6,6 +6,7 @@ mod counts;
 mod details;
 mod discussing;
 mod judgement;
+mod landing;
 mod marking;
 mod pull_requests;
 mod standings;

@@ -22,6 +22,8 @@ pub enum Action {
     Submit,
     Approve,
     Delete,
+    Merge,
+    Close,
     Files,
     Browse,
     Reload,
@@ -80,6 +82,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "delete-comment" => A::Delete, "Delete your pending comment", ["D"], when: THREAD;
             "submit-review" => A::Submit, "Approve or request changes", ["S"], hint: "review";
             "approve" => A::Approve, "Approve", ["A"];
+            "merge" => A::Merge, "Merge, or change where the pull request stands", ["M"], hint: "merge";
+            "close" => A::Close, "Close the pull request", [];
         }
     }?
     .arranged(&SECTIONS))

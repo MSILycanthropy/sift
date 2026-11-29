@@ -4,12 +4,12 @@ use std::path::PathBuf;
 
 use glean::model::{
     Activity, Branch, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, Label,
-    Mergeability, Placement, PullRequest, Repository, Review, ReviewDecision, ReviewState,
-    Reviewer, Role, Standing, State, Thread,
+    MergeMethod, Mergeability, Placement, PullRequest, Repository, Review, ReviewDecision,
+    ReviewState, Reviewer, Role, Standing, State, Thread,
 };
 use glean::page;
 use glean::page::Action;
-use glean::ui::{Colors, Conversation, Subject, Tab};
+use glean::ui::{Colors, Conversation, Keys, Subject, Tab};
 use hue::Rgb;
 use jiff::{SignedDuration, Timestamp};
 use ratatui::buffer::Buffer;
@@ -82,6 +82,9 @@ fn details() -> Details {
     Details {
         role: Role::Owner,
         pending: None,
+        state: None,
+        auto_merge: None,
+        auto_merge_allowed: false,
         body: "Moves highlighting off inkjet and onto lumis. Themes come from lumis too, so \
                `syntax-theme` names one of its built-ins.\n\nSQL goes: its grammar alone was a \
                third of the binary."
@@ -433,7 +436,7 @@ fn resolving_a_thread_shuts_it_to_one_line_at_once_and_opening_it_again_unfolds_
 #[test]
 fn the_reply_field_and_the_resolve_button_name_the_keys_that_press_them() {
     let mut page = loaded();
-    page.label("r".to_owned(), "R".to_owned());
+    page.label(Keys { reply: "r".to_owned(), resolve: "R".to_owned(), merge: "M".to_owned() });
     let drawn = screen(&mut page, 120, 52);
     let field = drawn.lines().find(|row| row.contains("Reply…")).expect("a reply field");
     let button = drawn.lines().find(|row| row.contains("Resolve conversation")).expect("a button");
@@ -477,4 +480,73 @@ fn an_excerpt_is_tinted_only_when_the_diff_is_and_its_code_is_highlighted() {
 
     assert_ne!(tinted[(x, y)].bg, bare[(x, y)].bg);
     assert_ne!(tinted[(x, y)].fg, tinted[(x + 4, y)].fg);
+}
+
+fn standing_as(state: State, details: Details) -> Conversation {
+    let repository = Repository { owner: "MSILycanthropy".to_owned(), name: "sift".to_owned() };
+    let mut page =
+        Conversation::new(repository, PullRequest { state, ..pull_request() }, Colors::default());
+    page.label(Keys { merge: "M".to_owned(), ..Keys::default() });
+    page.load(details);
+
+    page
+}
+
+#[test]
+fn the_merge_box_offers_what_fits_where_the_pull_request_stands() {
+    let offered = |state: State| {
+        let mut page = standing_as(state, details());
+        page.run(Action::Bottom);
+        screen(&mut page, 120, 60)
+    };
+    let (open, draft) = (offered(State::Open), offered(State::Draft));
+    let (closed, merged) = (offered(State::Closed), offered(State::Merged));
+
+    assert!(open.contains(" Merge pull request   M    Close pull request "));
+    assert!(draft.contains(" Ready for review   M    Close pull request "));
+    assert!(closed.contains(" Reopen pull request   M"));
+    assert!(!closed.contains("Close pull request"));
+    assert!(!merged.contains("pull request   M"));
+}
+
+#[test]
+fn a_click_on_the_merge_boxes_buttons_asks_to_merge_or_to_close() {
+    let mut page = standing_as(State::Open, details());
+    page.run(Action::Bottom);
+    let _ = screen(&mut page, 120, 60);
+    let area = Rect::new(0, 0, 120, 60);
+    let mut buffer = Buffer::empty(area);
+    page.render(area, &mut buffer);
+    let place = |words: &str| {
+        (0..60).find_map(|y| {
+            let row: Vec<&str> = (0..120).map(|x| buffer[(x, y)].symbol()).collect();
+            let text = row.concat();
+            let before = text.find(words).map(|at| text[..at].chars().count())?;
+            Some((u16::try_from(before).expect("a column on screen"), y))
+        })
+    };
+    let (merge, row) = place("Merge pull request").expect("a merge button");
+    let (close, _) = place("Close pull request").expect("a close button");
+
+    assert_eq!(page.click(merge, row), Some(Action::Merge));
+    assert_eq!(page.click(close, row), Some(Action::Close));
+    assert_eq!(page.click(merge + 24, row), None);
+}
+
+#[test]
+fn where_the_pull_request_stands_follows_what_github_last_said() {
+    let landed = Details { state: Some(State::Merged), ..details() };
+    let mut page = standing_as(State::Open, landed);
+
+    assert_eq!(page.pull_request().state, State::Merged);
+    assert!(screen(&mut page, 120, 12).contains("Merged"));
+}
+
+#[test]
+fn auto_merge_that_is_on_is_said_in_the_merge_box() {
+    let queued = Details { auto_merge: Some(MergeMethod::Squash), ..details() };
+    let mut page = standing_as(State::Open, queued);
+    page.run(Action::Bottom);
+
+    assert!(screen(&mut page, 120, 60).contains("Auto-merge is on   squashed"));
 }

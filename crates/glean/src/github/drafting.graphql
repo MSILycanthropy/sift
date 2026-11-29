@@ -1,0 +1,8 @@
+mutation Drafting($pullRequest: ID!, $draft: Boolean!) {
+  convertPullRequestToDraft(input: { pullRequestId: $pullRequest }) @include(if: $draft) {
+    clientMutationId
+  }
+  markPullRequestReadyForReview(input: { pullRequestId: $pullRequest }) @skip(if: $draft) {
+    clientMutationId
+  }
+}

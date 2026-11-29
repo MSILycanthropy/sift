@@ -10,15 +10,15 @@ expression: "screen(&mut page, 120, 20)"
   │  Conversation 7 │   Commits 2     Checks 3     Files changed 12   +318 −204 ■■■■■
  ─╯                  ╰─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  ├──────────────────────────────────────────────────────────────────────────────────┤  Reviewers
-  │ Looks good from here.                                                            │     bob
-  ╰──────────────────────────────────────────────────────────────────────────────────╯     dave
+  ╰──────────────────────────────────────────────────────────────────────────────────╯  Reviewers
+  │                                                                                        bob
+   dave approved these changes  ·  1 hour ago                                             dave
   │                                                                                        carol
-   dave approved these changes  ·  1 hour ago
-  │                                                                                     Assignees
-  ╭─  Merge ────────────────────────────────────────────────────────────────────────╮     alice
-  │  Changes requested                                                              │
-  │  Some checks haven't completed yet   1 in progress, 2 successful                │  Labels
-  │  No conflicts with the base branch                                              │    syntax
+  ╭─  Merge ────────────────────────────────────────────────────────────────────────╮
+  │  Changes requested                                                              │  Assignees
+  │  Some checks haven't completed yet   1 in progress, 2 successful                │     alice
+  │  No conflicts with the base branch                                              │
+  ├──────────────────────────────────────────────────────────────────────────────────┤  Labels
+  │  Merge pull request       Close pull request                                     │    syntax
   ╰──────────────────────────────────────────────────────────────────────────────────╯▐   breaking
                                                                                       ▐

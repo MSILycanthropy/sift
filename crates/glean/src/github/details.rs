@@ -8,7 +8,7 @@ use sift::diff::Side;
 use crate::github::{Client, Error, Result, moment, printable};
 use crate::model::{
     Activity, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, MergeMethod,
-    Placement, Repository, Review, ReviewState, Reviewer, Role, Thread,
+    Placement, Repository, Review, ReviewState, Reviewer, Role, State, Thread,
 };
 
 const QUERY: &str = include_str!("details.graphql");
@@ -29,10 +29,13 @@ struct Data {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "the shape of GitHub's answer, one flag a field")]
 struct Hosted {
     merge_commit_allowed: bool,
     squash_merge_allowed: bool,
     rebase_merge_allowed: bool,
+    #[serde(default)]
+    auto_merge_allowed: bool,
     pull_request: Option<Found>,
 }
 
@@ -48,8 +51,20 @@ struct Login {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Queued {
+    merge_method: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Found {
     body: String,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    is_draft: bool,
+    #[serde(default)]
+    auto_merge_request: Option<Queued>,
     #[serde(default)]
     reviews: Option<Nodes<Identified>>,
     #[serde(default)]
@@ -225,9 +240,11 @@ impl Client {
             Error::NotFound(format!("{repository} has no pull request #{number}"))
         })?;
 
-        found.into_model(
-            methods.into_iter().filter(|(allowed, _)| *allowed).map(|(_, method)| method).collect(),
-        )
+        let allowed = hosted.auto_merge_allowed;
+        let methods =
+            methods.into_iter().filter(|(allowed, _)| *allowed).map(|(_, method)| method).collect();
+
+        Ok(Details { auto_merge_allowed: allowed, ..found.into_model(methods)? })
     }
 }
 
@@ -253,7 +270,23 @@ impl Found {
                 rollup.contexts.nodes.into_iter().filter_map(Reported::into_model).collect()
             });
 
+        let state = match (self.state.as_deref(), self.is_draft) {
+            (Some("MERGED"), _) => Some(State::Merged),
+            (Some("CLOSED"), _) => Some(State::Closed),
+            (Some("OPEN"), true) => Some(State::Draft),
+            (Some("OPEN"), false) => Some(State::Open),
+            _ => None,
+        };
+        let auto_merge = self.auto_merge_request.map(|queued| match queued.merge_method.as_str() {
+            "SQUASH" => MergeMethod::Squash,
+            "REBASE" => MergeMethod::Rebase,
+            _ => MergeMethod::Merge,
+        });
+
         Ok(Details {
+            state,
+            auto_merge,
+            auto_merge_allowed: false,
             pending: self
                 .reviews
                 .and_then(|reviews| reviews.nodes.into_iter().next())

@@ -1,0 +1,8 @@
+mutation Closing($pullRequest: ID!, $closed: Boolean!) {
+  closePullRequest(input: { pullRequestId: $pullRequest }) @include(if: $closed) {
+    clientMutationId
+  }
+  reopenPullRequest(input: { pullRequestId: $pullRequest }) @skip(if: $closed) {
+    clientMutationId
+  }
+}

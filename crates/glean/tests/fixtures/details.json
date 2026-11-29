@@ -4,9 +4,13 @@
       "mergeCommitAllowed": false,
       "squashMergeAllowed": true,
       "rebaseMergeAllowed": true,
+      "autoMergeAllowed": true,
       "pullRequest": {
         "body": "Moves highlighting off inkjet and onto lumis.\r\n\r\nSQL goes: its grammar alone was a third of the binary.",
         "authorAssociation": "OWNER",
+        "state": "OPEN",
+        "isDraft": true,
+        "autoMergeRequest": { "mergeMethod": "SQUASH" },
         "reviews": { "nodes": [{ "id": "PRR_pending" }] },
         "assignees": { "nodes": [{ "login": "octocat" }] },
         "participants": { "nodes": [{ "login": "octocat" }, { "login": "hubot" }] },

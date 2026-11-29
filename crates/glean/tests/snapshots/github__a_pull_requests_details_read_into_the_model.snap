@@ -247,4 +247,11 @@ Details {
         Squash,
         Rebase,
     ],
+    state: Some(
+        Draft,
+    ),
+    auto_merge: Some(
+        Squash,
+    ),
+    auto_merge_allowed: true,
 }
