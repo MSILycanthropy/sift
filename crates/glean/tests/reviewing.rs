@@ -404,3 +404,120 @@ fn a_reply_to_a_thread_the_reader_opened_is_a_reply_to_themselves() {
         Asked::Reply { thread: "T_1".to_owned(), author: "yourself".to_owned() }
     );
 }
+
+fn pending(author: &str) -> Thread {
+    let mut waiting = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, false);
+    waiting.comments.push(Comment { pending: true, ..said("C_3", author, "Not sent yet.") });
+
+    waiting
+}
+
+fn signed(viewer: &str, threads: &[Thread]) -> Reviewing {
+    let changes = Changes {
+        comparison: Comparison::default(),
+        changes: vec![modified("src/other.rs", "one\ntwo\nthree\n", "one\n2\n3\n")],
+        files: vec![PathBuf::from("src/other.rs")],
+    };
+    let heading = Heading { viewer: Some(viewer.to_owned()), ..heading() };
+    let keymap = diff::keymap().expect("the diff's keys do not clash");
+    let mut reviewing =
+        Reviewing::new(heading, changes, Presentation::default(), Theme::default(), keymap)
+            .expect("the review draws");
+    reviewing.discuss(&reading(), threads).expect("the threads are placed");
+    let _ = screen(&mut reviewing, 140, 24);
+
+    reviewing
+}
+
+#[test]
+fn c_asks_to_comment_on_the_line_under_the_cursor() {
+    let mut reviewing = signed("alice", &[]);
+
+    assert_eq!(
+        press(&mut reviewing, "c"),
+        Asked::Comment { path: PathBuf::from("src/other.rs"), side: Side::New, lines: 1..=1 }
+    );
+}
+
+#[test]
+fn c_with_lines_selected_asks_to_comment_on_all_of_them() {
+    let mut reviewing = signed("alice", &[]);
+    press(&mut reviewing, "V");
+    press(&mut reviewing, "j");
+
+    assert_eq!(
+        press(&mut reviewing, "c"),
+        Asked::Comment { path: PathBuf::from("src/other.rs"), side: Side::New, lines: 1..=2 }
+    );
+}
+
+#[test]
+fn shift_s_asks_for_a_verdict_and_a_click_on_the_button_asks_to_approve() {
+    let mut reviewing = signed("alice", &[]);
+    let drawn = screen(&mut reviewing, 140, 24);
+    let row = drawn.lines().position(|row| row.contains("Approve")).expect("a button");
+    let column = drawn.lines().nth(row).and_then(|row| row.find("Approve")).expect("a button");
+    let column = drawn.lines().nth(row).map_or(0, |row| row[..column].chars().count());
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: u16::try_from(column).expect("a column on screen"),
+        row: u16::try_from(row).expect("a row on screen"),
+        modifiers: KeyModifiers::NONE,
+    };
+
+    assert_eq!(press(&mut reviewing, "S"), Asked::Submit);
+    assert_eq!(press(&mut reviewing, "A"), Asked::Approve);
+    assert_eq!(reviewing.mouse(click).expect("the click is taken"), Asked::Approve);
+}
+
+#[test]
+fn pending_comments_are_counted_in_the_footer() {
+    let mut reviewing = signed("alice", &[pending("alice")]);
+    let drawn = screen(&mut reviewing, 140, 24);
+
+    assert!(drawn.contains("review pending (1)"));
+}
+
+#[test]
+fn a_terminal_too_narrow_for_the_button_goes_without_it() {
+    let mut reviewing = signed("alice", &[]);
+
+    assert!(!screen(&mut reviewing, 80, 24).contains("Approve"));
+}
+
+#[test]
+fn shift_d_on_a_thread_asks_to_delete_the_readers_own_pending_comment() {
+    let mut mine = signed("alice", &[pending("alice")]);
+    press(&mut mine, "]d");
+    let mut theirs = signed("alice", &[pending("bob")]);
+    press(&mut theirs, "]d");
+
+    assert_eq!(press(&mut mine, "D"), Asked::Delete { comment: "C_3".to_owned() });
+    assert_eq!(press(&mut theirs, "D"), Asked::Nothing);
+    assert!(screen(&mut theirs, 140, 24).contains("no pending comment of yours"));
+}
+
+#[test]
+fn the_approve_button_is_lit_while_the_mouse_is_over_it() {
+    let mut reviewing = signed("alice", &[]);
+    let area = Rect::new(0, 0, 140, 24);
+    let grounds = |reviewing: &mut Reviewing| {
+        let mut buffer = Buffer::empty(area);
+        reviewing.render(area, &mut buffer);
+        let row: Vec<&str> = (0..140).map(|x| buffer[(x, 5)].symbol()).collect();
+        let text = row.concat();
+        let before = text.find("Approve").map(|at| text[..at].chars().count());
+        let x = u16::try_from(before.expect("a button")).expect("a column on screen");
+        (x, buffer[(x, 5)].bg)
+    };
+    let (x, plain) = grounds(&mut reviewing);
+    let moved = MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: x,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+    reviewing.mouse(moved).expect("the move is taken");
+
+    assert_ne!(grounds(&mut reviewing).1, plain);
+}

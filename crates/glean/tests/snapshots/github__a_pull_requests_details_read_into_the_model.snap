@@ -5,6 +5,9 @@ expression: details
 Details {
     body: "Moves highlighting off inkjet and onto lumis.\n\nSQL goes: its grammar alone was a third of the binary.",
     role: Owner,
+    pending: Some(
+        "PRR_pending",
+    ),
     timeline: [
         Commit(
             Commit {

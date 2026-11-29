@@ -6,6 +6,11 @@ query Details($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       body
       authorAssociation
+      reviews(states: PENDING, first: 1) {
+        nodes {
+          id
+        }
+      }
       assignees(first: 20) {
         nodes {
           login

@@ -134,6 +134,7 @@ pub struct Standing {
 pub struct Details {
     pub body: String,
     pub role: Role,
+    pub pending: Option<String>,
     pub timeline: Vec<Activity>,
     pub threads: Vec<Thread>,
     pub reviewers: Vec<Reviewer>,

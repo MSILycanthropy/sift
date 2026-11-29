@@ -7,7 +7,7 @@ expression: "screen(&mut reviewing(), 100, 18)"
   Change the total  #41
     Open   alice wants to merge 3 commits into  from
                                                    ╭───────────────────╮
-     Conversation 0     Commits 3     Checks 4  │  Files changed ■ │
+     Conversation 0     Commits 3     Checks 4  │  Files changed ■ │              Approve  A
  ──────────────────────────────────────────────────╯                   ╰───────────────────────────
  CHANGES                           M src/other.rs  +1 −1                                        1/2
   src                           │1 one                           │1 two
@@ -19,4 +19,4 @@ expression: "screen(&mut reviewing(), 100, 18)"
                                  │
                                  │
                                  │
- 2 files · hunk 1/1 · side by side     n hunk  ]f file  x viewed  f files  / find  s layout  q back
+ 2 files · hunk 1/1 · side by side  n hunk  ]f file  x viewed  c comment  S review  f files  q back

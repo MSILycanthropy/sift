@@ -19,6 +19,9 @@ pub enum Action {
     Comment,
     Reply,
     Resolve,
+    Submit,
+    Approve,
+    Delete,
     Files,
     Browse,
     Reload,
@@ -34,9 +37,10 @@ pub const THREAD: &str = "on a thread";
 pub const SECTIONS: [&str; 2] = ["General", "Conversation"];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 10] = [
+pub const HINTED: [&str; 11] = [
     "reply",
     "resolve-thread",
+    "submit-review",
     "next-entry",
     "fold-entry",
     "comment",
@@ -73,9 +77,18 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "comment" => A::Comment, "Comment on the pull request", ["c"], hint: "comment";
             "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;
             "resolve-thread" => A::Resolve, "Resolve the thread, or open it again", ["R"], hint: "resolve", when: THREAD;
+            "delete-comment" => A::Delete, "Delete your pending comment", ["D"], when: THREAD;
+            "submit-review" => A::Submit, "Approve or request changes", ["S"], hint: "review";
+            "approve" => A::Approve, "Approve", ["A"];
         }
     }?
     .arranged(&SECTIONS))
+}
+
+pub fn key(keymap: &Keymap<Action>, name: &str) -> String {
+    let binding = keymap.bindings().iter().find(|binding| binding.name == name);
+
+    binding.and_then(|binding| binding.keys.first()).map(ToString::to_string).unwrap_or_default()
 }
 
 pub fn commands(keymap: &Keymap<Action>, holding: &[&str]) -> Vec<Entry<Action>> {

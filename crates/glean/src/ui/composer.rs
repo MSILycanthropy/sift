@@ -1,5 +1,8 @@
 //! The box a comment is written in: what it answers, the Markdown typed so far, and sending it.
 
+use std::ops::RangeInclusive;
+use std::path::PathBuf;
+
 use editor::Editor;
 use keys::Key;
 use ratatui::buffer::Buffer;
@@ -8,18 +11,23 @@ use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
+use sift::diff::Side;
 use sift::syntax::Syntax;
 
+use crate::model::Verdict;
 use crate::ui::{Colors, Markdown};
 
 const SHORTEST: u16 = 5;
 
-/// What a comment is written on: the pull request itself, or a thread on
-/// its diff, opened by someone.
+/// What a comment is written on: the pull request itself, a thread on its
+/// diff, opened by someone, lines of the diff no thread is on yet, or the
+/// review as a whole as it is submitted with a verdict.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Subject {
     PullRequest,
     Thread { id: String, author: String },
+    Lines { path: PathBuf, side: Side, lines: RangeInclusive<usize> },
+    Review(Verdict),
 }
 
 /// What a key in the box amounted to.
@@ -82,7 +90,8 @@ impl Composer {
             KeyCode::Char('c') if control => return Written::Cancelled,
             KeyCode::Char('s') if control => {
                 let text = self.editor.text();
-                if text.trim().is_empty() {
+                let wordless = self.subject == Subject::Review(Verdict::Approve);
+                if text.trim().is_empty() && !wordless {
                     return Written::Nothing;
                 }
                 self.sending = true;
@@ -113,6 +122,15 @@ impl Composer {
         match &self.subject {
             Subject::PullRequest => " Comment on this pull request ".to_owned(),
             Subject::Thread { author, .. } => format!(" Reply to {author} "),
+            Subject::Lines { path, lines, .. } if lines.start() == lines.end() => {
+                format!(" Comment on {}:{} ", path.display(), lines.end())
+            }
+            Subject::Lines { path, lines, .. } => {
+                format!(" Comment on {}:{}-{} ", path.display(), lines.start(), lines.end())
+            }
+            Subject::Review(Verdict::Comment) => " Submit your pending review ".to_owned(),
+            Subject::Review(Verdict::Approve) => " Approve ".to_owned(),
+            Subject::Review(Verdict::RequestChanges) => " Request changes ".to_owned(),
         }
     }
 

@@ -16,6 +16,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
 use sift::diff::Side;
+use sift::ui::{Indicators, Presentation};
 
 fn now() -> Timestamp {
     "2026-11-27T12:00:00Z".parse().expect("the test spells its moment right")
@@ -80,6 +81,7 @@ fn details() -> Details {
     let asked = ChangeKind::ReviewRequested { reviewer: "bob".to_owned() };
     Details {
         role: Role::Owner,
+        pending: None,
         body: "Moves highlighting off inkjet and onto lumis. Themes come from lumis too, so \
                `syntax-theme` names one of its built-ins.\n\nSQL goes: its grammar alone was a \
                third of the binary."
@@ -351,4 +353,128 @@ fn folding_a_thread_shuts_it_to_one_line_with_its_count() {
     assert!(shut.contains("\u{eb70} src/syntax.rs"));
     assert!(shut.contains("2 comments"));
     assert!(!shut.contains("Should an unknown name be an error instead?"));
+}
+
+#[test]
+fn a_pending_review_is_counted_and_its_comments_can_be_deleted_by_whoever_wrote_them() {
+    let mut details = details();
+    details.pending = Some("PRR_9".to_owned());
+    details.threads[0]
+        .comments
+        .push(Comment { pending: true, ..comment("C_9", "alice", "Hm.", 0) });
+    let mut page = page();
+    page.load(details);
+    page.sign("alice");
+    let _ = screen(&mut page, 120, 52);
+    for _ in 0..4 {
+        page.run(Action::Next);
+    }
+
+    assert_eq!((page.pending(), page.pending_comments()), (Some("PRR_9"), 1));
+    assert_eq!(page.deletable(), Some("C_9"));
+    assert!(page.status().ends_with("review pending (1)"));
+
+    page.sign("bob");
+    assert_eq!(page.deletable(), None);
+}
+
+fn found(page: &mut Conversation, words: &str) -> (u16, u16, Buffer) {
+    let area = Rect::new(0, 0, 120, 52);
+    let mut buffer = Buffer::empty(area);
+    page.render(area, &mut buffer);
+    let place = (0..area.height).find_map(|y| {
+        let row: Vec<&str> = (0..area.width).map(|x| buffer[(x, y)].symbol()).collect();
+        let text = row.concat();
+        let before = text.find(words).map(|at| text[..at].chars().count())?;
+        Some((u16::try_from(before).expect("a column on screen"), y))
+    });
+    let (x, y) = place.expect("the words are drawn");
+
+    (x, y, buffer)
+}
+
+#[test]
+fn the_button_under_the_mouse_is_lit_and_a_click_on_it_presses_it_for_its_thread() {
+    let mut page = loaded();
+    let (x, y, plain) = found(&mut page, "Resolve conversation");
+    page.hover(x, y);
+    let (_, _, lit) = found(&mut page, "Resolve conversation");
+
+    assert_ne!(plain[(x, y)].bg, lit[(x, y)].bg);
+    assert_eq!(plain[(x + 40, y)].bg, lit[(x + 40, y)].bg);
+    assert_eq!(page.click(x, y), Some(Action::Resolve));
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_1"));
+}
+
+#[test]
+fn a_click_in_the_reply_field_asks_to_reply_and_a_click_elsewhere_asks_nothing() {
+    let mut page = loaded();
+    let (x, y, _) = found(&mut page, "Reply…");
+
+    assert_eq!(page.click(x + 20, y), Some(Action::Reply));
+    assert_eq!(page.click(x, y - 3), None);
+}
+
+#[test]
+fn resolving_a_thread_shuts_it_to_one_line_at_once_and_opening_it_again_unfolds_it() {
+    let mut page = on_the_first_thread();
+    page.resolve("T_1", true);
+    let shut = screen(&mut page, 120, 52);
+    page.resolve("T_1", false);
+    let open = screen(&mut page, 120, 52);
+
+    assert!(shut.contains("Resolved · 2 comments"));
+    assert!(!shut.contains("Should an unknown name be an error instead?"));
+    assert_eq!(page.thread().map(|thread| thread.resolved), Some(false));
+    assert!(open.contains("Should an unknown name be an error instead?"));
+    assert!(open.contains(" Resolve conversation "));
+}
+
+#[test]
+fn the_reply_field_and_the_resolve_button_name_the_keys_that_press_them() {
+    let mut page = loaded();
+    page.label("r".to_owned(), "R".to_owned());
+    let drawn = screen(&mut page, 120, 52);
+    let field = drawn.lines().find(|row| row.contains("Reply…")).expect("a reply field");
+    let button = drawn.lines().find(|row| row.contains("Resolve conversation")).expect("a button");
+
+    assert!(field.trim_end_matches(['│', ' ', '▐']).ends_with(" r"));
+    assert!(button.contains("Resolve conversation   R"));
+}
+
+fn quoted(presentation: Presentation) -> (String, Buffer) {
+    let mut page = loaded();
+    page.present(presentation);
+    let (_, y, buffer) = found(&mut page, "let theme = themes::get");
+    let row: Vec<&str> = (0..120).map(|column| buffer[(column, y)].symbol()).collect();
+    let text = row.concat();
+    let start = text.find('│').and_then(|rail| text[rail + 3..].find('│').map(|at| rail + 3 + at));
+    let inside = &text[start.expect("a box") + 3..];
+    let before = inside.find("let theme").expect("the code");
+
+    (inside[..before].to_owned(), buffer)
+}
+
+#[test]
+fn an_excerpt_is_drawn_the_way_the_diff_is_set_to_be_drawn() {
+    let plain = Presentation::default();
+    let signs = Presentation { indicators: Indicators::Signs, ..plain };
+    let bars = Presentation { indicators: Indicators::Bars, ..plain };
+    let unnumbered = Presentation { line_numbers: false, ..signs };
+
+    assert_eq!(quoted(plain).0, " 38     ");
+    assert_eq!(quoted(signs).0, " 38 +    ");
+    assert_eq!(quoted(bars).0, " 38 ▎    ");
+    assert_eq!(quoted(unnumbered).0, "+    ");
+}
+
+#[test]
+fn an_excerpt_is_tinted_only_when_the_diff_is_and_its_code_is_highlighted() {
+    let mut page = loaded();
+    let (x, y, tinted) = found(&mut page, "let theme = themes::get");
+    page.present(Presentation { backgrounds: false, ..Presentation::default() });
+    let (_, _, bare) = found(&mut page, "let theme = themes::get");
+
+    assert_ne!(tinted[(x, y)].bg, bare[(x, y)].bg);
+    assert_ne!(tinted[(x, y)].fg, tinted[(x + 4, y)].fg);
 }

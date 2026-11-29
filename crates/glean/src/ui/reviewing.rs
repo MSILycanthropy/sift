@@ -1,5 +1,6 @@
 //! A pull request's diff on screen: Sift's review inside Glean's footer, palette and keys.
 
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use hints::Footer;
@@ -7,17 +8,20 @@ use keys::{Key, Keymap, Pending, Pressed};
 use picker::{Outcome, Picker};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
+use sift::diff::Side;
 use sift::git::Content;
 use sift::theme::{Theme, Tints};
-use sift::ui::{Presentation, Request, Result, Review};
+use sift::ui::{Anchor, Presentation, Request, Result, Review, Selection, Spot};
 
 use crate::checkout::Changes;
 use crate::diff::{self, Action, Target};
 use crate::model::{Placement, PullRequest, Thread};
-use crate::ui::{Heading, Reading, Tab};
+use crate::ui::conversation::{mine, waiting};
+use crate::ui::{Heading, Reading, Tab, icon};
 
 const COMMANDS: &str = "command";
 const LINES: &str = "line";
@@ -46,6 +50,16 @@ pub enum Asked {
         thread: String,
         resolved: bool,
     },
+    Comment {
+        path: PathBuf,
+        side: Side,
+        lines: RangeInclusive<usize>,
+    },
+    Submit,
+    Approve,
+    Delete {
+        comment: String,
+    },
     Peek {
         path: PathBuf,
         line: Option<usize>,
@@ -63,6 +77,8 @@ pub struct Reviewing {
     outdated: Vec<PathBuf>,
     threads: Vec<Thread>,
     marking: usize,
+    button: Rect,
+    hover: Option<Position>,
     palette: Picker<Target>,
     picking: &'static str,
     keymap: Keymap<Action>,
@@ -89,6 +105,8 @@ impl Reviewing {
             outdated: Vec::new(),
             threads: Vec::new(),
             marking: 0,
+            button: Rect::default(),
+            hover: None,
             palette: Picker::new(tints.picker()),
             picking: COMMANDS,
             keymap,
@@ -175,10 +193,16 @@ impl Reviewing {
         if self.palette.is_open() {
             return Ok(Asked::Nothing);
         }
+        if mouse.kind == MouseEventKind::Moved {
+            self.hover = Some(Position::new(mouse.column, mouse.row));
+        }
         let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left);
         let tab = self.heading.tab_at(self.area, mouse.column, mouse.row).filter(|_| pressed);
         if tab == Some(Tab::Conversation) {
             return Ok(Asked::Conversation);
+        }
+        if pressed && self.button.contains(Position::new(mouse.column, mouse.row)) {
+            return Ok(Asked::Approve);
         }
         self.review.mouse(mouse)?;
 
@@ -196,7 +220,10 @@ impl Reviewing {
             Action::GoToLine => self.pick(LINES, diff::commands(&self.keymap, &holding)),
             Action::FindFile => self.pick(FILES, diff::files(self.review.paths(), &self.files)),
             Action::Conversation => return Ok(Asked::Conversation),
-            Action::Reply | Action::Resolve => return Ok(self.thread(action)),
+            Action::Reply | Action::Resolve | Action::Delete => return Ok(self.thread(action)),
+            Action::Comment => return Ok(self.comment()),
+            Action::Submit => return Ok(Asked::Submit),
+            Action::Approve => return Ok(Asked::Approve),
             Action::Back => return Ok(Asked::Back),
             Action::Browse => return Ok(Asked::Browse),
             Action::Quit => return Ok(Asked::Quit),
@@ -228,6 +255,13 @@ impl Reviewing {
         if action == Action::Resolve {
             return Asked::Resolve { thread: thread.id.clone(), resolved: !thread.resolved };
         }
+        if action == Action::Delete {
+            let Some(comment) = mine(thread, self.heading.viewer.as_deref()) else {
+                self.notice = Some("no pending comment of yours in this thread".to_owned());
+                return Asked::Nothing;
+            };
+            return Asked::Delete { comment: comment.to_owned() };
+        }
         let author = match thread.comments.first() {
             Some(first) if Some(&first.author) == self.heading.viewer.as_ref() => {
                 YOURSELF.to_owned()
@@ -237,6 +271,23 @@ impl Reviewing {
         };
 
         Asked::Reply { thread: thread.id.clone(), author }
+    }
+
+    fn comment(&mut self) -> Asked {
+        if let Some(selection) = self.review.selection() {
+            let Selection { path, side, lines } = selection;
+            return Asked::Comment { path, side, lines };
+        }
+        if let Some(Anchor { path, spot: Spot::Line { side, line } }) = self.review.cursor() {
+            return Asked::Comment { path, side, lines: line..=line };
+        }
+        self.notice = Some("put the cursor on a line to comment on it".to_owned());
+
+        Asked::Nothing
+    }
+
+    pub fn pending(&self) -> usize {
+        waiting(&self.threads)
     }
 
     fn pick(&mut self, title: &'static str, entries: Vec<picker::Entry<Target>>) {
@@ -272,6 +323,35 @@ impl Reviewing {
         Asked::Mark { path, viewed }
     }
 
+    fn approve(&self, top: Rect, buffer: &mut Buffer) -> Rect {
+        let bound = self.keymap.bindings().iter().find(|binding| binding.name == "approve");
+        let key = bound.and_then(|binding| binding.keys.first()).map(ToString::to_string);
+        let words = match key {
+            Some(key) => format!(" {} Approve  {key} ", icon::APPROVED),
+            None => format!(" {} Approve ", icon::APPROVED),
+        };
+        let wide = u16::try_from(Line::raw(words.as_str()).width()).unwrap_or(u16::MAX);
+        let left = top.right().saturating_sub(wide + 2);
+        let row = top.y + Heading::NAMES;
+        if row >= top.bottom() || left < self.heading.tabs_end(top) + 2 {
+            return Rect::default();
+        }
+        let button = Rect::new(left, row, wide, 1);
+        let (ink, ground) = if self.hover.is_some_and(|at| button.contains(at)) {
+            (self.tints.background, self.tints.added_text)
+        } else {
+            (self.tints.foreground, self.tints.gutter)
+        };
+        buffer.set_string(
+            left,
+            row,
+            &words,
+            Style::new().fg(Color::from(ink)).bg(Color::from(ground)),
+        );
+
+        button
+    }
+
     fn footer(&self) -> Footer {
         let holding = self.holding();
         let path = self.review.path();
@@ -284,6 +364,10 @@ impl Reviewing {
             0 => self.review.status(),
             1 => format!("{} · 1 outdated thread", self.review.status()),
             outdated => format!("{} · {outdated} outdated threads", self.review.status()),
+        };
+        let status = match self.pending() {
+            0 => status,
+            pending => format!("{status} · review pending ({pending})"),
         };
         let footer = Footer {
             status: Line::raw(status),
@@ -306,6 +390,7 @@ impl Widget for &mut Reviewing {
         .areas(area);
         self.area = area;
         self.heading.draw(Tab::Files, top, buffer);
+        self.button = self.approve(top, buffer);
         (&mut self.review).render(above, buffer);
         (&self.footer()).render(bottom, buffer);
         (&self.palette).render(area, buffer);

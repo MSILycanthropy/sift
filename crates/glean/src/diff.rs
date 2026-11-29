@@ -14,6 +14,10 @@ pub enum Action {
     Conversation,
     Reply,
     Resolve,
+    Comment,
+    Submit,
+    Approve,
+    Delete,
     Back,
     Palette,
     FindFile,
@@ -31,12 +35,14 @@ pub enum Target {
 }
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 10] = [
+pub const HINTED: [&str; 12] = [
     "reply",
     "resolve-thread",
     "next-hunk",
     "next-file",
     "toggle-viewed",
+    "comment-on-line",
+    "submit-review",
     "toggle-file-list",
     "find-file",
     "toggle-layout",
@@ -71,6 +77,10 @@ pub fn keymap() -> Result<Keymap<Action>> {
         "Annotations" {
             "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;
             "resolve-thread" => A::Resolve, "Resolve the thread, or open it again", ["R"], hint: "resolve", when: THREAD;
+            "delete-comment" => A::Delete, "Delete your pending comment", ["D"], when: THREAD;
+            "comment-on-line" => A::Comment, "Comment on the line or the selected lines", ["c"], hint: "comment";
+            "submit-review" => A::Submit, "Approve or request changes", ["S"], hint: "review";
+            "approve" => A::Approve, "Approve", ["A"];
         }
     }?;
     let tabbing = Sequence::all(&TABBING)?;

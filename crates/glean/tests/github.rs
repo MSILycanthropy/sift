@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
 use glean::github::{Client, Error, Page, Result};
-use glean::model::{Counts, Filter, PullRequest, Repository, Standing};
+use glean::model::{Counts, Filter, PullRequest, Repository, Standing, Verdict};
 use jiff::Timestamp;
+use sift::diff::Side;
 
 const LISTED: &str = include_str!("fixtures/pull_requests.json");
 const STANDINGS: &str = include_str!("fixtures/standings.json");
@@ -529,4 +530,68 @@ fn a_reply_github_refuses_fails_with_githubs_reason() {
         error.to_string(),
         "GitHub: Could not resolve to a node with the global id of 'PRRT_0'"
     );
+}
+
+#[test]
+fn a_comment_on_one_line_is_posted_at_once_with_its_file_side_and_line() {
+    let asked = written(|client, pull_request| {
+        client.thread(pull_request, Path::new("src/a.rs"), Side::Old, &(7..=7), "Why?", false)
+    });
+    let thread = &asked["thread"];
+
+    assert_eq!(asked["pullRequest"], listed(Filter::Open).remove(0).id.as_str());
+    assert_eq!(
+        (&thread["path"], &thread["line"], &thread["side"]),
+        (&"src/a.rs".into(), &7.into(), &"LEFT".into())
+    );
+    assert_eq!(thread["startLine"], serde_json::Value::Null);
+    assert_eq!(thread["body"], "Why?");
+}
+
+#[test]
+fn a_comment_on_several_lines_names_where_they_start_too() {
+    let asked = written(|client, pull_request| {
+        client.thread(pull_request, Path::new("src/a.rs"), Side::New, &(7..=9), "Why?", false)
+    });
+    let thread = &asked["thread"];
+
+    assert_eq!((&thread["startLine"], &thread["line"]), (&7.into(), &9.into()));
+    assert_eq!((&thread["startSide"], &thread["side"]), (&"RIGHT".into(), &"RIGHT".into()));
+}
+
+#[test]
+fn a_comment_made_while_a_review_is_pending_joins_it() {
+    let asked = written(|client, pull_request| {
+        client.thread(pull_request, Path::new("src/a.rs"), Side::New, &(7..=9), "Why?", true)
+    });
+
+    assert_eq!(asked["thread"], serde_json::Value::Null);
+    assert_eq!((&asked["startLine"], &asked["line"]), (&7.into(), &9.into()));
+    assert_eq!(asked["body"], "Why?");
+}
+
+#[test]
+fn a_verdict_submits_the_pending_review_when_there_is_one_and_opens_one_when_not() {
+    let submitted = written(|client, pull_request| {
+        client.review(pull_request, Some("PRR_1"), Verdict::RequestChanges, "Not yet.")
+    });
+    let opened =
+        written(|client, pull_request| client.review(pull_request, None, Verdict::Approve, ""));
+
+    assert_eq!(
+        (&submitted["review"], &submitted["event"]),
+        (&"PRR_1".into(), &"REQUEST_CHANGES".into())
+    );
+    assert_eq!(submitted["pullRequest"], serde_json::Value::Null);
+    assert_eq!((&opened["event"], &opened["body"]), (&"APPROVE".into(), &"".into()));
+    assert_eq!(opened["pullRequest"], listed(Filter::Open).remove(0).id.as_str());
+}
+
+#[test]
+fn discarding_names_the_review_and_deleting_names_the_comment() {
+    let discarded = written(|client, _| client.discard("PRR_1"));
+    let deleted = written(|client, _| client.delete("PRRC_1"));
+
+    assert_eq!(discarded["review"], "PRR_1");
+    assert_eq!(deleted["comment"], "PRRC_1");
 }

@@ -1,0 +1,5 @@
+mutation Posting($pullRequest: ID!, $thread: DraftPullRequestReviewThread!) {
+  addPullRequestReview(input: { pullRequestId: $pullRequest, event: COMMENT, threads: [$thread] }) {
+    clientMutationId
+  }
+}

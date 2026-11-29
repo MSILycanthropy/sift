@@ -36,6 +36,7 @@ pub struct Heading {
 
 impl Heading {
     pub const TALL: u16 = 7;
+    pub const NAMES: u16 = TABS;
 
     fn ink(color: Rgb) -> Style {
         Style::new().fg(Color::from(color))
@@ -111,6 +112,14 @@ impl Heading {
             width: area.width.saturating_sub(2),
             height: area.height.saturating_sub(TABS - 1).min(tabs::Tabs::TALL),
         }
+    }
+
+    pub fn tabs_end(&self, area: Rect) -> u16 {
+        let row = Self::row(area);
+        let tabs = self.tabs(Tab::Files);
+        let changed = u16::try_from(self.changed().width()).unwrap_or(u16::MAX);
+
+        row.x.saturating_add(tabs.inset + tabs.width() + 1).saturating_add(changed)
     }
 
     pub fn tab_at(&self, area: Rect, column: u16, row: u16) -> Option<Tab> {

@@ -1,11 +1,15 @@
 //! That a comment is typed, coloured as Markdown, and handed over only when it is sent.
 
+use std::path::PathBuf;
+
+use glean::model::Verdict;
 use glean::ui::{Colors, Composer, Subject, Written};
 use keys::Key;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 use ratatui::widgets::Widget;
+use sift::diff::Side;
 use sift::syntax::Syntax;
 
 fn key(written: &str) -> Key {
@@ -137,4 +141,31 @@ fn markdown_is_coloured_as_it_is_typed() {
     assert!(bold && !plain);
     assert_ne!(colours[0], colours[4]);
     assert_ne!(colours[4], colours[12]);
+}
+
+fn writing(subject: Subject) -> Composer {
+    Composer::new(subject, Colors::default(), Syntax::default())
+}
+
+#[test]
+fn an_approval_can_be_sent_without_a_word_and_the_other_verdicts_cannot() {
+    let mut approving = writing(Subject::Review(Verdict::Approve));
+    let mut commenting = writing(Subject::Review(Verdict::Comment));
+    let mut requesting = writing(Subject::Review(Verdict::RequestChanges));
+
+    assert_eq!(approving.key(key("C-s")), Written::Sent(String::new()));
+    assert_eq!(commenting.key(key("C-s")), Written::Nothing);
+    assert_eq!(requesting.key(key("C-s")), Written::Nothing);
+}
+
+#[test]
+fn the_box_names_the_lines_or_the_verdict_it_is_for() {
+    let path = PathBuf::from("src/a.rs");
+    let mut one = writing(Subject::Lines { path: path.clone(), side: Side::New, lines: 7..=7 });
+    let mut several = writing(Subject::Lines { path, side: Side::New, lines: 7..=9 });
+    let mut requesting = writing(Subject::Review(Verdict::RequestChanges));
+
+    assert!(screen(&mut one, 70, 12).contains("Comment on src/a.rs:7 "));
+    assert!(screen(&mut several, 70, 12).contains("Comment on src/a.rs:7-9 "));
+    assert!(screen(&mut requesting, 70, 12).contains("Request changes"));
 }

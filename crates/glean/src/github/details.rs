@@ -51,6 +51,8 @@ struct Login {
 struct Found {
     body: String,
     #[serde(default)]
+    reviews: Option<Nodes<Identified>>,
+    #[serde(default)]
     author_association: String,
     assignees: Nodes<Login>,
     participants: Nodes<Login>,
@@ -252,6 +254,10 @@ impl Found {
             });
 
         Ok(Details {
+            pending: self
+                .reviews
+                .and_then(|reviews| reviews.nodes.into_iter().next())
+                .map(|review| review.id),
             role: role(&self.author_association),
             body: printable_text(self.body),
             timeline: self

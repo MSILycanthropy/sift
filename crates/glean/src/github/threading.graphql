@@ -1,0 +1,23 @@
+mutation Threading(
+  $pullRequest: ID!
+  $path: String!
+  $line: Int!
+  $side: DiffSide!
+  $startLine: Int
+  $startSide: DiffSide
+  $body: String!
+) {
+  addPullRequestReviewThread(
+    input: {
+      pullRequestId: $pullRequest
+      path: $path
+      line: $line
+      side: $side
+      startLine: $startLine
+      startSide: $startSide
+      body: $body
+    }
+  ) {
+    clientMutationId
+  }
+}

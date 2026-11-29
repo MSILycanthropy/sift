@@ -74,3 +74,18 @@ fn on_a_thread_r_replies_and_shift_r_resolves_and_elsewhere_r_reloads() {
     assert_eq!(press("R", &[]), Pressed::Nothing);
     assert_eq!(press("F5", &[page::THREAD]), command(Action::Reload));
 }
+
+#[test]
+fn shift_s_submits_the_review_anywhere_and_shift_d_deletes_only_on_a_thread() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    let press = |keys: &str, holding: &[&str]| {
+        let key = keys.parse().expect("the test spells its keys right");
+        keymap.press(&mut Pending::default(), key, holding)
+    };
+
+    assert_eq!(press("S", &[]), command(Action::Submit));
+    assert_eq!(press("A", &[]), command(Action::Approve));
+    assert_eq!(page::key(&keymap, "resolve-thread"), "R");
+    assert_eq!(press("D", &[page::THREAD]), command(Action::Delete));
+    assert_eq!(press("D", &[]), Pressed::Nothing);
+}

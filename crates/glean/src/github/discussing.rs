@@ -41,7 +41,7 @@ impl Client {
         self.written(RESOLVING, Resolving { thread, resolved })
     }
 
-    fn written(&self, mutation: &str, variables: impl Serialize) -> Result<()> {
+    pub(super) fn written(&self, mutation: &str, variables: impl Serialize) -> Result<()> {
         let _: serde_json::Value = self.query(mutation, variables)?;
 
         Ok(())

@@ -1,5 +1,6 @@
 //! The Glean binary.
 
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -12,7 +13,7 @@ use glean::config::Config;
 use glean::diff;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
-use glean::model::{Counts, Details, Filter, PullRequest, Repository, Standing};
+use glean::model::{Counts, Details, Filter, PullRequest, Repository, Standing, Verdict};
 use glean::page;
 use glean::requests::{Request, Requests};
 use glean::ui::{
@@ -22,11 +23,12 @@ use hints::Footer;
 use host::{Event, Session};
 use jiff::Timestamp;
 use keys::{Key, Keymap, Pending, Pressed};
-use picker::{Outcome, Picker};
+use picker::{Entry, Outcome, Picker};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::text::Line;
+use sift::diff::Side;
 use sift::git::Comparison;
 use sift::syntax::Syntax;
 use sift::theme::{Scheme, Theme, Tints};
@@ -85,6 +87,19 @@ enum Write {
     Comment(String),
     Reply { thread: String, body: String },
     Resolve { thread: String, resolved: bool },
+    Thread { path: PathBuf, side: Side, lines: RangeInclusive<usize>, body: String, pending: bool },
+    Review { pending: Option<String>, verdict: Verdict, body: String },
+    Discard { review: String },
+    Delete { comment: String },
+}
+
+/// What a row of the review picker does: submit with a verdict, ask before
+/// discarding, do what was asked about, or nothing.
+enum Choice {
+    Submit(Verdict),
+    Discard,
+    Do(Write),
+    Nothing,
 }
 
 /// Everything the loop wakes for.
@@ -98,7 +113,7 @@ enum Message {
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Viewed(String, std::result::Result<Vec<PathBuf>, String>),
     Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
-    Wrote { id: String, done: &'static str, refused: Option<String> },
+    Wrote { id: String, done: &'static str, refused: Option<String>, undo: Option<(String, bool)> },
     Tick,
 }
 
@@ -173,6 +188,7 @@ fn list(arguments: Arguments) -> Result<()> {
         viewed: None,
         composer: None,
         shelved: None,
+        choosing: Picker::new(tints.picker()),
         diff: Diff { keymap: reviewing, presentation: config.diff.presentation(), theme },
     };
 
@@ -211,12 +227,17 @@ fn handle(
         Message::Terminal(Event::Key(key)) if screen.composer.is_some() => {
             screen.compose(Key::from(key), loader);
         }
+        Message::Terminal(Event::Key(key)) if screen.choosing.is_open() => {
+            screen.choose(Key::from(key), loader);
+        }
         Message::Terminal(Event::Paste(text)) => {
             if let Some(composer) = &mut screen.composer {
                 composer.paste(&text);
             }
         }
-        Message::Wrote { id, done, refused } => screen.wrote(&id, done, refused, loader),
+        Message::Wrote { id, done, refused, undo } => {
+            screen.wrote(&id, done, refused, undo, loader);
+        }
         Message::Terminal(Event::Key(key)) if screen.reviewing() => {
             return screen.review(key, session, loader);
         }
@@ -422,6 +443,10 @@ impl Loader {
 
     fn write(&self, pull_request: PullRequest, write: Write) {
         let (client, sender) = (self.client.clone(), self.sender.clone());
+        let undo = match &write {
+            Write::Resolve { thread, resolved } => Some((thread.clone(), !resolved)),
+            _ => None,
+        };
         thread::Builder::new()
             .name("write".to_owned())
             .spawn(move || {
@@ -434,9 +459,19 @@ impl Loader {
                     Write::Resolve { thread, resolved: false } => {
                         ("opened the thread again", client.resolve(thread, false))
                     }
+                    Write::Thread { path, side, lines, body, pending } => (
+                        if *pending { "added to your pending review" } else { "commented" },
+                        client.thread(&pull_request, path, *side, lines, body, *pending),
+                    ),
+                    Write::Review { pending, verdict, body } => (
+                        "review submitted",
+                        client.review(&pull_request, pending.as_deref(), *verdict, body),
+                    ),
+                    Write::Discard { review } => ("review discarded", client.discard(review)),
+                    Write::Delete { comment } => ("comment deleted", client.delete(comment)),
                 };
                 let refused = written.err().map(|error| error.to_string());
-                let _ = sender.send(Message::Wrote { id: pull_request.id, done, refused });
+                let _ = sender.send(Message::Wrote { id: pull_request.id, done, refused, undo });
             })
             .expect("the write thread cannot fail to start");
     }
@@ -507,6 +542,7 @@ struct Screen {
     viewed: Option<(String, std::result::Result<Vec<PathBuf>, String>)>,
     composer: Option<Composer>,
     shelved: Option<Composer>,
+    choosing: Picker<Choice>,
     diff: Diff,
 }
 
@@ -517,25 +553,31 @@ impl Screen {
                 Some(reviewing) => reviewing.mouse(mouse)?,
                 None => Asked::Nothing,
             };
-            if asked == Asked::Conversation {
-                self.files = false;
+            match asked {
+                Asked::Conversation => self.files = false,
+                Asked::Approve => self.write_on(Subject::Review(Verdict::Approve)),
+                _ => {}
             }
             return Ok(());
         }
         if let Some(page) = &mut self.page {
             let mut files = false;
+            let mut pressed = None;
             match mouse.kind {
+                MouseEventKind::Moved => page.conversation.hover(mouse.column, mouse.row),
                 MouseEventKind::ScrollDown => page.conversation.run(page::Action::Next),
                 MouseEventKind::ScrollUp => page.conversation.run(page::Action::Previous),
                 MouseEventKind::Down(MouseButton::Left) => {
                     let clicked = page.conversation.tab_at(mouse.column, mouse.row);
                     files = clicked == Some(Tab::Files);
+                    pressed = page.conversation.click(mouse.column, mouse.row);
                 }
                 _ => {}
             }
             if files {
                 self.files(loader);
             }
+            self.acted(pressed, None, loader);
             return Ok(());
         }
         let shown = self.listing.filter();
@@ -579,19 +621,111 @@ impl Screen {
             }
             Written::Sent(body) => body,
         };
-        let write = match composer.subject() {
+        let pending = self.page.as_ref().and_then(|page| page.conversation.pending());
+        let write = match composer.subject().clone() {
             Subject::PullRequest => Write::Comment(body),
-            Subject::Thread { id, .. } => Write::Reply { thread: id.clone(), body },
+            Subject::Thread { id, .. } => Write::Reply { thread: id, body },
+            Subject::Lines { path, side, lines } => {
+                Write::Thread { path, side, lines, body, pending: pending.is_some() }
+            }
+            Subject::Review(verdict) => {
+                Write::Review { pending: pending.map(str::to_owned), verdict, body }
+            }
         };
         if let Some(pull_request) = self.pull_request() {
             loader.write(pull_request, write);
         }
     }
 
-    fn wrote(&mut self, id: &str, done: &'static str, refused: Option<String>, loader: &Loader) {
+    fn submit(&mut self) {
+        let Some(page) = &self.page else {
+            return;
+        };
+        let mut entries = vec![
+            Entry::new(Choice::Submit(Verdict::Approve), "Approve"),
+            Entry::new(Choice::Submit(Verdict::RequestChanges), "Request changes"),
+        ];
+        if page.conversation.pending().is_some() {
+            let submit = "Submit pending review as a comment";
+            entries.push(Entry::new(Choice::Submit(Verdict::Comment), submit));
+            let label = match page.conversation.pending_comments() {
+                1 => "Discard pending review and its 1 comment".to_owned(),
+                comments => format!("Discard pending review and its {comments} comments"),
+            };
+            entries.push(Entry::new(Choice::Discard, label));
+        }
+        self.choosing.open("review", entries);
+    }
+
+    fn confirm(&mut self, title: &'static str, doing: &'static str, write: Write) {
+        let entries =
+            vec![Entry::new(Choice::Nothing, "No, keep it"), Entry::new(Choice::Do(write), doing)];
+        self.choosing.open(title, entries);
+    }
+
+    fn choose(&mut self, key: Key, loader: &Loader) {
+        let chosen = match self.choosing.key(key) {
+            Outcome::Typed => {
+                let query = self.choosing.query().to_owned();
+                self.choosing.search(&query);
+                return;
+            }
+            Outcome::Chosen { target, .. } => target,
+            Outcome::Closed | Outcome::Nothing => return,
+        };
+        match chosen {
+            Choice::Submit(verdict) => self.write_on(Subject::Review(verdict)),
+            Choice::Discard => {
+                let pending = self.page.as_ref().and_then(|page| page.conversation.pending());
+                if let Some(review) = pending.map(str::to_owned) {
+                    self.confirm("discard", "Yes, discard it", Write::Discard { review });
+                }
+            }
+            Choice::Do(write) => {
+                if let Some(pull_request) = self.pull_request() {
+                    loader.write(pull_request, write);
+                }
+            }
+            Choice::Nothing => {}
+        }
+    }
+
+    fn settle(&mut self, thread: &str, resolved: bool) {
+        let Some(page) = &mut self.page else {
+            return;
+        };
+        page.conversation.resolve(thread, resolved);
+        let Some(reviewing) = &mut self.reviewing else {
+            return;
+        };
+        let discussed =
+            reviewing.discuss(&page.conversation.reading(), page.conversation.threads());
+        if let Err(error) = discussed {
+            self.tell(error.to_string());
+        }
+    }
+
+    fn resolve(&mut self, thread: String, resolved: bool, loader: &Loader) {
+        self.settle(&thread, resolved);
+        if let Some(pull_request) = self.pull_request() {
+            loader.write(pull_request, Write::Resolve { thread, resolved });
+        }
+    }
+
+    fn wrote(
+        &mut self,
+        id: &str,
+        done: &'static str,
+        refused: Option<String>,
+        undo: Option<(String, bool)>,
+        loader: &Loader,
+    ) {
         let Some(pull_request) = self.pull_request().filter(|shown| shown.id == id) else {
             return;
         };
+        if let (Some(_), Some((thread, resolved))) = (&refused, undo) {
+            self.settle(&thread, resolved);
+        }
         if let Some(reason) = refused {
             if let Some(composer) = &mut self.composer {
                 composer.refuse();
@@ -672,6 +806,9 @@ impl Screen {
             conversation.sign(viewer.clone());
         }
         conversation.highlight(self.diff.theme.syntax.clone());
+        conversation.present(self.diff.presentation);
+        conversation
+            .label(page::key(&self.paging, "reply"), page::key(&self.paging, "resolve-thread"));
         self.page = Some(Viewing {
             conversation,
             palette: Picker::new(self.tints.picker()),
@@ -724,6 +861,18 @@ impl Screen {
                 Pressed::Pending | Pressed::Nothing => (None, None),
             }
         };
+        self.acted(action, count, loader)
+    }
+
+    fn acted(
+        &mut self,
+        action: Option<page::Action>,
+        count: Option<usize>,
+        loader: &Loader,
+    ) -> bool {
+        let Some(page) = &mut self.page else {
+            return false;
+        };
         match action {
             None => {}
             Some(page::Action::Quit) => return true,
@@ -756,13 +905,24 @@ impl Screen {
                     self.write_on(subject);
                 }
             }
+            Some(page::Action::Submit) => self.submit(),
+            Some(page::Action::Delete) => match page.conversation.deletable().map(str::to_owned) {
+                Some(comment) => {
+                    self.confirm("delete", "Yes, delete the comment", Write::Delete { comment });
+                }
+                None => {
+                    page.notice = Some("no pending comment of yours in this thread".to_owned());
+                }
+            },
             Some(page::Action::Resolve) => {
-                if let Some(thread) = page.conversation.thread() {
-                    let write =
-                        Write::Resolve { thread: thread.id.clone(), resolved: !thread.resolved };
-                    loader.write(page.conversation.pull_request().clone(), write);
+                let thread = page.conversation.thread();
+                if let Some((thread, resolved)) =
+                    thread.map(|thread| (thread.id.clone(), !thread.resolved))
+                {
+                    self.resolve(thread, resolved, loader);
                 }
             }
+            Some(page::Action::Approve) => self.write_on(Subject::Review(Verdict::Approve)),
             Some(moving @ (page::Action::Next | page::Action::Previous)) => {
                 for _ in 0..count.unwrap_or(1) {
                     page.conversation.run(moving);
@@ -891,8 +1051,14 @@ impl Screen {
             Asked::Reply { thread, author } => {
                 self.write_on(Subject::Thread { id: thread, author });
             }
-            Asked::Resolve { thread, resolved } => {
-                loader.write(reviewing.pull_request().clone(), Write::Resolve { thread, resolved });
+            Asked::Resolve { thread, resolved } => self.resolve(thread, resolved, loader),
+            Asked::Comment { path, side, lines } => {
+                self.write_on(Subject::Lines { path, side, lines });
+            }
+            Asked::Submit => self.submit(),
+            Asked::Approve => self.write_on(Subject::Review(Verdict::Approve)),
+            Asked::Delete { comment } => {
+                self.confirm("delete", "Yes, delete the comment", Write::Delete { comment });
             }
             Asked::Peek { path, line } => {
                 let read = match (&self.checkout, &self.comparison) {
@@ -942,6 +1108,7 @@ impl Screen {
                 Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
             frame.render_widget(composer, above);
         }
+        frame.render_widget(&self.choosing, frame.area());
     }
 
     fn shown(&mut self, frame: &mut Frame) {
