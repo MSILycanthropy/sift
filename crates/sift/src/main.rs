@@ -210,6 +210,7 @@ fn view(arguments: &Arguments) -> Result<()> {
                 }
             }
             Message::Terminal(Event::Mouse(mouse)) => screen.mouse(mouse)?,
+            Message::Terminal(Event::Paste(text)) if settings.is_none() => screen.paste(&text),
             Message::Terminal(Event::Resize | Event::Paste(_)) => {}
             Message::Tick => {
                 pending.store(false, Ordering::Release);
@@ -251,14 +252,24 @@ struct Screen {
 }
 
 impl Screen {
+    fn paste(&mut self, text: &str) {
+        if matches!(self.palette.paste(text), Outcome::Typed) {
+            self.search();
+        }
+    }
+
+    fn search(&mut self) {
+        let query = self.palette.query().to_owned();
+        self.palette.search(frame::located(&query).0);
+        self.palette.lead(frame::leading(&query, self.palette.entries()));
+    }
+
     fn key(&mut self, key: KeyEvent) -> Result<Asked> {
         self.notice = None;
         if self.palette.is_open() {
             return match self.palette.key(Key::from(key)) {
                 Outcome::Typed => {
-                    let query = self.palette.query().to_owned();
-                    self.palette.search(frame::located(&query).0);
-                    self.palette.lead(frame::leading(&query, self.palette.entries()));
+                    self.search();
                     Ok(Asked::Nothing)
                 }
                 Outcome::Chosen { target, query } => self.chosen(target, &query),
