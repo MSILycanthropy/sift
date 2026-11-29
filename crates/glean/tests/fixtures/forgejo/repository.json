@@ -4,5 +4,10 @@
   "allow_merge_commits": true,
   "allow_rebase": false,
   "allow_squash_merge": true,
-  "default_merge_style": "squash"
+  "default_merge_style": "squash",
+  "permissions": {
+    "admin": true,
+    "push": true,
+    "pull": true
+  }
 }

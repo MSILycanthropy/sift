@@ -226,7 +226,7 @@ Details {
         Open,
     ),
     auto_merge: None,
-    auto_merge_allowed: false,
-    readiness: Clean,
-    can_bypass: false,
+    auto_merge_allowed: true,
+    readiness: Blocked,
+    can_bypass: true,
 }

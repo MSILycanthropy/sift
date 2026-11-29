@@ -38,6 +38,18 @@ struct Judged<'body> {
 struct Landed {
     #[serde(rename = "Do")]
     method: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    force_merge: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    merge_when_checks_succeed: bool,
+}
+
+fn named(method: MergeMethod) -> &'static str {
+    match method {
+        MergeMethod::Merge => "merge",
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "rebase",
+    }
 }
 
 #[derive(Serialize)]
@@ -118,14 +130,27 @@ impl Client {
         self.send(Method::DELETE, comment, None::<&()>)
     }
 
-    pub fn merge(&self, pull_request: &PullRequest, method: MergeMethod) -> Result<()> {
-        let method = match method {
-            MergeMethod::Merge => "merge",
-            MergeMethod::Squash => "squash",
-            MergeMethod::Rebase => "rebase",
-        };
+    pub fn merge(
+        &self,
+        pull_request: &PullRequest,
+        method: MergeMethod,
+        bypass: bool,
+    ) -> Result<()> {
+        let landed =
+            Landed { method: named(method), force_merge: bypass, merge_when_checks_succeed: false };
 
-        self.send(Method::POST, &format!("{}/merge", pull_request.id), Some(&Landed { method }))
+        self.send(Method::POST, &format!("{}/merge", pull_request.id), Some(&landed))
+    }
+
+    pub fn automerge(&self, pull_request: &PullRequest, method: Option<MergeMethod>) -> Result<()> {
+        let place = format!("{}/merge", pull_request.id);
+        let Some(method) = method else {
+            return self.send(Method::DELETE, &place, None::<&()>);
+        };
+        let landed =
+            Landed { method: named(method), force_merge: false, merge_when_checks_succeed: true };
+
+        self.send(Method::POST, &place, Some(&landed))
     }
 
     pub fn close(&self, pull_request: &PullRequest, closed: bool) -> Result<()> {

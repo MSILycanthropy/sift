@@ -9,8 +9,8 @@ use std::thread::{self, JoinHandle};
 use glean::forge::{Cursor, Feature, Forge, Page};
 use glean::forgejo::{Client, Error};
 use glean::model::{
-    CheckState, Counts, Filter, MergeMethod, Mergeability, PullRequest, Repository, ReviewDecision,
-    State, Verdict,
+    CheckState, Counts, Details, Filter, MergeMethod, Mergeability, PullRequest, Readiness,
+    Repository, ReviewDecision, State, Verdict,
 };
 use sift::diff::Side;
 
@@ -24,6 +24,7 @@ const STATUS: &str = include_str!("fixtures/forgejo/status.json");
 const FIRST: &str = include_str!("fixtures/forgejo/comments-40.json");
 const SECOND: &str = include_str!("fixtures/forgejo/comments-41.json");
 const OPENING: &str = include_str!("fixtures/forgejo/comment-400.json");
+const RULES: &str = include_str!("fixtures/forgejo/protections.json");
 const PENDING: &str = include_str!("fixtures/forgejo/comments-44.json");
 
 /// What a fake Forgejo answers one request with: a status, a body, and the
@@ -127,6 +128,7 @@ fn opened(target: &str) -> Answer {
         "/api/v1/repos/tools/kit/issues/5/timeline" => TIMELINE,
         "/api/v1/repos/tools/kit/pulls/5/commits" => COMMITS,
         "/api/v1/repos/tools/kit/pulls/5/reviews/40/comments" => FIRST,
+        "/api/v1/repos/tools/kit/branch_protections" => RULES,
         "/api/v1/repos/tools/kit/pulls/5/reviews/40/comments/400" => OPENING,
         "/api/v1/repos/tools/kit/pulls/5/reviews/41/comments" => SECOND,
         "/api/v1/repos/tools/kit/pulls/5/reviews/44/comments" => PENDING,
@@ -264,11 +266,72 @@ fn a_standing_adds_the_checks_and_the_reviews_to_what_the_listing_knew() {
 
 #[test]
 fn an_opened_pull_request_reads_its_timeline_threads_reviewers_and_checks() {
-    let (client, _server) = serving(Some("secret"), 10, opened);
+    let (client, _server) = serving(Some("secret"), 11, opened);
     let client = client.identified().expect("the token names someone");
     let details = client.details(&kit(), 5).expect("the details read");
 
     insta::assert_debug_snapshot!(details);
+}
+
+fn detailed(answer: impl Fn(&str) -> Option<String> + Send + 'static) -> Details {
+    let (client, _server) = serving(Some("secret"), 11, move |target| {
+        let path = target.split('?').next().unwrap_or(target);
+        answer(path).map_or_else(|| opened(target), |body| Answer::of(&body))
+    });
+    let client = client.identified().expect("the token names someone");
+
+    client.details(&kit(), 5).expect("the details read")
+}
+
+#[test]
+fn a_rule_on_the_base_branch_that_is_not_met_blocks_the_merge_and_an_admin_may_bypass_it() {
+    let details = detailed(|_| None);
+
+    assert_eq!(details.readiness, Readiness::Blocked);
+    assert!(details.can_bypass);
+    assert!(details.auto_merge_allowed);
+    assert_eq!(details.auto_merge, None);
+}
+
+#[test]
+fn a_rule_that_binds_admins_too_cannot_be_bypassed() {
+    let details = detailed(|path| {
+        path.ends_with("/branch_protections")
+            .then(|| RULES.replace(r#""apply_to_admins": false"#, r#""apply_to_admins": true"#))
+    });
+
+    assert_eq!(details.readiness, Readiness::Blocked);
+    assert!(!details.can_bypass);
+}
+
+#[test]
+fn a_pull_request_that_meets_its_rule_or_has_none_is_clean() {
+    let passing = STATUS.replace("failure", "success");
+    let met = detailed(move |path| path.ends_with("/status").then(|| passing.clone()));
+    assert_eq!(met.readiness, Readiness::Clean);
+
+    let free = detailed(|path| path.ends_with("/branch_protections").then(|| "[]".to_owned()));
+    assert_eq!((free.readiness, free.can_bypass), (Readiness::Clean, false));
+}
+
+#[test]
+fn a_merge_scheduled_and_not_cancelled_since_shows_as_auto_merge_with_the_usual_method() {
+    let scheduled = |cancelled: bool| {
+        let mut entries: Vec<serde_json::Value> =
+            serde_json::from_str(TIMELINE).expect("the fixture is JSON");
+        let mut entry = entries[0].clone();
+        entry["type"] = "pull_scheduled_merge".into();
+        entries.push(entry.clone());
+        if cancelled {
+            entry["type"] = "pull_cancel_scheduled_merge".into();
+            entries.push(entry);
+        }
+        let entries = serde_json::Value::from(entries).to_string();
+        detailed(move |path| path.ends_with("/timeline").then(|| entries.clone()))
+    };
+
+    assert_eq!(scheduled(false).auto_merge, Some(MergeMethod::Squash));
+    assert_eq!(scheduled(true).auto_merge, None);
 }
 
 #[test]
@@ -462,7 +525,7 @@ fn a_draft_review_and_a_comment_are_deleted_where_they_live() {
 #[test]
 fn merging_names_the_method_and_closing_and_reopening_set_the_state() {
     let asked = wrote(3, |client, ready| {
-        client.merge(ready, MergeMethod::Squash).expect("it merges");
+        client.merge(ready, MergeMethod::Squash, false).expect("it merges");
         client.close(ready, true).expect("it closes");
         client.close(ready, false).expect("it reopens");
     });
@@ -476,6 +539,29 @@ fn merging_names_the_method_and_closing_and_reopening_set_the_state() {
         ("PATCH", "/api/v1/repos/tools/kit/pulls/5", r#"{"state":"closed"}"#.to_owned())
     );
     assert_eq!(asked[2].body.to_string(), r#"{"state":"open"}"#);
+}
+
+#[test]
+fn a_bypass_forces_the_merge_and_auto_merge_waits_for_checks_or_is_cancelled() {
+    let asked = wrote(3, |client, ready| {
+        client.merge(ready, MergeMethod::Merge, true).expect("it merges");
+        client.automerge(ready, Some(MergeMethod::Rebase)).expect("it schedules");
+        client.automerge(ready, None).expect("it cancels");
+    });
+
+    assert_eq!(asked[0].body.to_string(), r#"{"Do":"merge","force_merge":true}"#);
+    assert_eq!(
+        sent(&asked[1]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/pulls/5/merge",
+            r#"{"Do":"rebase","merge_when_checks_succeed":true}"#.to_owned()
+        )
+    );
+    assert_eq!(
+        (asked[2].method.as_str(), asked[2].target.as_str()),
+        ("DELETE", "/api/v1/repos/tools/kit/pulls/5/merge")
+    );
 }
 
 #[test]
@@ -508,7 +594,8 @@ fn a_write_forgejo_refuses_says_why_in_its_words() {
         body: r#"{ "message": "Please try again later" }"#.to_owned(),
         total: None,
     });
-    let refused = client.merge(&ready, MergeMethod::Merge).expect_err("the merge is refused");
+    let refused =
+        client.merge(&ready, MergeMethod::Merge, false).expect_err("the merge is refused");
 
     assert_eq!(refused.to_string(), "Forgejo answered 405: Please try again later");
 }

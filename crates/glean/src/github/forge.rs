@@ -115,7 +115,7 @@ impl Forge for Client {
         Ok(Self::delete(self, comment)?)
     }
 
-    fn merge(&self, pull_request: &PullRequest, method: MergeMethod) -> Result<()> {
+    fn merge(&self, pull_request: &PullRequest, method: MergeMethod, _bypass: bool) -> Result<()> {
         Ok(Self::merge(self, pull_request, method)?)
     }
 

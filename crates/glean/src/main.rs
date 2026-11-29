@@ -95,7 +95,7 @@ enum Write {
     Review { pending: Option<String>, verdict: Verdict, body: String },
     Discard { review: String },
     Delete { comment: String },
-    Merge(MergeMethod),
+    Merge(MergeMethod, bool),
     Automerge(Option<MergeMethod>),
     Close(bool),
     Draft(bool),
@@ -476,7 +476,7 @@ impl Loader {
         let (client, sender) = (self.forge.clone(), self.sender.clone());
         let after = match &write {
             Write::Resolve { thread, resolved } => After::Undo(thread.clone(), !resolved),
-            Write::Merge(_) | Write::Close(_) | Write::Draft(_) => After::Relist,
+            Write::Merge(..) | Write::Close(_) | Write::Draft(_) => After::Relist,
             _ => After::Nothing,
         };
         thread::Builder::new()
@@ -501,7 +501,9 @@ impl Loader {
                     ),
                     Write::Discard { review } => ("review discarded", client.discard(review)),
                     Write::Delete { comment } => ("comment deleted", client.delete(comment)),
-                    Write::Merge(method) => ("merged", client.merge(&pull_request, *method)),
+                    Write::Merge(method, bypass) => {
+                        ("merged", client.merge(&pull_request, *method, *bypass))
+                    }
                     Write::Automerge(Some(method)) => {
                         ("auto-merge is on", client.automerge(&pull_request, Some(*method)))
                     }
@@ -827,7 +829,7 @@ impl Screen {
                 let methods = details.merge_methods.iter().copied();
                 let merges = methods.clone().filter(|_| mergeable).map(|method| {
                     let label = format!("{now}: {}", named(method));
-                    Entry::new(Choice::Do(Write::Merge(method)), label)
+                    Entry::new(Choice::Do(Write::Merge(method, landing == Landing::Bypass)), label)
                 });
                 let queues: Vec<_> = if details.auto_merge.is_some() {
                     vec![Entry::new(Choice::Do(Write::Automerge(None)), "Turn auto-merge off")]

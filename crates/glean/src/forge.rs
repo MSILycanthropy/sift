@@ -220,7 +220,7 @@ pub trait Forge: Send + Sync {
 
     fn delete(&self, comment: &str) -> Result<()>;
 
-    fn merge(&self, pull_request: &PullRequest, method: MergeMethod) -> Result<()>;
+    fn merge(&self, pull_request: &PullRequest, method: MergeMethod, bypass: bool) -> Result<()>;
 
     fn automerge(&self, pull_request: &PullRequest, method: Option<MergeMethod>) -> Result<()>;
 

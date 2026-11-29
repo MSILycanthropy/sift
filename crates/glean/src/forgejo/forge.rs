@@ -126,12 +126,12 @@ impl Forge for Client {
         Ok(Self::delete(self, comment)?)
     }
 
-    fn merge(&self, pull_request: &PullRequest, method: MergeMethod) -> Result<()> {
-        Ok(Self::merge(self, pull_request, method)?)
+    fn merge(&self, pull_request: &PullRequest, method: MergeMethod, bypass: bool) -> Result<()> {
+        Ok(Self::merge(self, pull_request, method, bypass)?)
     }
 
-    fn automerge(&self, _pull_request: &PullRequest, _method: Option<MergeMethod>) -> Result<()> {
-        Err(forgejo::Error::Unsupported.into())
+    fn automerge(&self, pull_request: &PullRequest, method: Option<MergeMethod>) -> Result<()> {
+        Ok(Self::automerge(self, pull_request, method)?)
     }
 
     fn close(&self, pull_request: &PullRequest, closed: bool) -> Result<()> {

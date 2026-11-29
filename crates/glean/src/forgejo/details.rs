@@ -8,11 +8,11 @@ use sift::diff::Side;
 
 use crate::forgejo::client::within;
 use crate::forgejo::pull_requests::Pull;
-use crate::forgejo::standings::{Reviewed, opinions};
-use crate::forgejo::{Client, Result, User, moment, nullable, printable, prose, who};
+use crate::forgejo::standings::{Combined, Reviewed, opinions};
+use crate::forgejo::{Client, Error, Result, User, moment, nullable, printable, prose, who};
 use crate::model::{
     Activity, Change, ChangeKind, Check, Comment, Commit, Details, MergeMethod, Mergeability,
-    Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, Thread,
+    Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, State, Thread,
 };
 
 pub(super) const DRAFTS: [&str; 2] = ["wip:", "[wip]"];
@@ -25,6 +25,40 @@ struct Hosted {
     allow_squash_merge: bool,
     #[serde(default)]
     allow_rebase: bool,
+    #[serde(default)]
+    default_merge_style: String,
+    #[serde(default)]
+    permissions: Option<Allowed>,
+}
+
+#[derive(Deserialize)]
+struct Allowed {
+    #[serde(default)]
+    admin: bool,
+}
+
+#[derive(Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the shape of Forgejo's answer, one flag a field"
+)]
+struct Rule {
+    #[serde(default, rename = "rule_name", deserialize_with = "nullable")]
+    pattern: String,
+    #[serde(default, rename = "branch_name", deserialize_with = "nullable")]
+    branch: String,
+    #[serde(default)]
+    required_approvals: usize,
+    #[serde(default)]
+    block_on_rejected_reviews: bool,
+    #[serde(default)]
+    block_on_official_review_requests: bool,
+    #[serde(default)]
+    enable_status_check: bool,
+    #[serde(default, deserialize_with = "nullable")]
+    status_check_contexts: Vec<String>,
+    #[serde(default)]
+    apply_to_admins: bool,
 }
 
 #[derive(Deserialize)]
@@ -105,6 +139,25 @@ impl Client {
             self.every(&within(repository, &format!("/pulls/{number}/commits")))?;
         let checks = self.combined(repository, &pull.head.sha)?;
         let threads = self.threads(&place, &reviews)?;
+        let rule = self.rule(repository, &pull.base.name)?;
+
+        let state = pull.state();
+        let held = rule.as_ref().is_some_and(|rule| {
+            rule.holds(&reviews, &checks, !pull.requested_reviewers.is_empty())
+        });
+        let readiness = match pull.mergeability() {
+            Mergeability::Conflicting => Readiness::Conflicting,
+            Mergeability::Clean if held => Readiness::Blocked,
+            Mergeability::Clean => Readiness::Clean,
+            Mergeability::Unknown => Readiness::Unknown,
+        };
+        let admin = hosted.permissions.as_ref().is_some_and(|allowed| allowed.admin);
+        let can_bypass = admin && rule.is_some_and(|rule| !rule.apply_to_admins);
+        let queued = entries.iter().rfind(|entry| {
+            entry.kind.starts_with("pull_") && entry.kind.ends_with("scheduled_merge")
+        });
+        let queued = state == State::Open
+            && queued.is_some_and(|entry| entry.kind == "pull_scheduled_merge");
 
         let mut timeline = Vec::new();
         for entry in entries {
@@ -118,16 +171,7 @@ impl Client {
         }
         timeline.sort_by_key(|(at, _)| *at);
 
-        let methods = [
-            (hosted.allow_merge_commits, MergeMethod::Merge),
-            (hosted.allow_squash_merge, MergeMethod::Squash),
-            (hosted.allow_rebase, MergeMethod::Rebase),
-        ];
-        let readiness = match pull.mergeability() {
-            Mergeability::Clean => Readiness::Clean,
-            Mergeability::Conflicting => Readiness::Conflicting,
-            Mergeability::Unknown => Readiness::Unknown,
-        };
+        let (merge_methods, auto_merge) = hosted.landing(queued);
         let mine = |review: &&Reviewed| {
             review.state == "PENDING"
                 && review.user.as_ref().map(|user| &user.login) == self.viewer.as_ref()
@@ -139,7 +183,6 @@ impl Client {
                 .map_or_else(String::new, |user| printable(user.login.clone())),
             state: Some(review_state(&review.state)),
         });
-        let state = pull.state();
         let awaited = pull
             .requested_reviewers
             .into_iter()
@@ -174,17 +217,29 @@ impl Client {
                     url: Some(status.target_url).filter(|url| !url.is_empty()),
                 })
                 .collect(),
-            merge_methods: methods
-                .into_iter()
-                .filter(|(allowed, _)| *allowed)
-                .map(|(_, method)| method)
-                .collect(),
+            merge_methods,
             state: Some(state),
-            auto_merge: None,
-            auto_merge_allowed: false,
+            auto_merge,
+            auto_merge_allowed: state == State::Open && readiness != Readiness::Conflicting,
             readiness,
-            can_bypass: false,
+            can_bypass,
         })
+    }
+
+    fn rule(&self, repository: &Repository, base: &str) -> Result<Option<Rule>> {
+        if self.token.is_none() {
+            return Ok(None);
+        }
+        let rules: Vec<Rule> = match self.every(&within(repository, "/branch_protections")) {
+            Ok(rules) => rules,
+            Err(Error::NotFound(_) | Error::Status { status: 403, .. }) => Vec::new(),
+            Err(error) => return Err(error),
+        };
+
+        Ok(rules.into_iter().find(|rule| {
+            let pattern = if rule.pattern.is_empty() { &rule.branch } else { &rule.pattern };
+            matches(pattern, base)
+        }))
     }
 
     fn threads(&self, place: &str, reviews: &[Reviewed]) -> Result<Vec<Thread>> {
@@ -235,6 +290,62 @@ impl Client {
         }
 
         Ok(threads)
+    }
+}
+
+impl Hosted {
+    fn landing(&self, queued: bool) -> (Vec<MergeMethod>, Option<MergeMethod>) {
+        let methods = [
+            (self.allow_merge_commits, MergeMethod::Merge),
+            (self.allow_squash_merge, MergeMethod::Squash),
+            (self.allow_rebase, MergeMethod::Rebase),
+        ];
+        let methods: Vec<MergeMethod> =
+            methods.into_iter().filter(|(allowed, _)| *allowed).map(|(_, method)| method).collect();
+        let usual = match self.default_merge_style.as_str() {
+            "squash" => MergeMethod::Squash,
+            "rebase" | "rebase-merge" => MergeMethod::Rebase,
+            _ => MergeMethod::Merge,
+        };
+        let usual =
+            if methods.contains(&usual) { usual } else { *methods.first().unwrap_or(&usual) };
+
+        (methods, queued.then_some(usual))
+    }
+}
+
+impl Rule {
+    fn holds(&self, reviews: &[Reviewed], checks: &Combined, awaited: bool) -> bool {
+        let opinions = opinions(reviews);
+        let approvals = opinions.iter().filter(|review| review.state == "APPROVED").count();
+        let rejected = opinions.len() > approvals;
+        let passed = |pattern: &String| {
+            let mut reported = checks
+                .statuses
+                .iter()
+                .filter(|status| matches(pattern, &status.context))
+                .peekable();
+            reported.peek().is_some() && reported.all(|status| status.state == "success")
+        };
+
+        approvals < self.required_approvals
+            || (self.block_on_rejected_reviews && rejected)
+            || (self.block_on_official_review_requests && awaited)
+            || (self.enable_status_check && !self.status_check_contexts.iter().all(passed))
+    }
+}
+
+fn matches(pattern: &str, name: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == name,
+        Some((before, after)) => {
+            let after = after.trim_start_matches('*');
+            name.strip_prefix(before).is_some_and(|rest| {
+                (0..=rest.len())
+                    .filter(|at| rest.is_char_boundary(*at))
+                    .any(|at| matches(after, &rest[at..]))
+            })
+        }
     }
 }
 
