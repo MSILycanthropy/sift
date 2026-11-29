@@ -30,14 +30,13 @@ const MARGIN: u16 = 1;
 const INDENT: u16 = 5;
 const NARROWEST_TITLE: u16 = 24;
 
-const REVIEW: u16 = 19;
+const REVIEW: u16 = 1;
 const SIZE: u16 = 11;
 pub(super) const CHANGES: u16 = 5;
 const COMMENTS: u16 = 5;
 const STANDING: u16 = 2 + 1 + REVIEW + 2 + SIZE + 1 + CHANGES + 2 + COMMENTS;
 
 const BAR: &str = "▅";
-const REVIEW_BAR: u16 = 14;
 const SIZE_BAR: u16 = 8;
 const TITLE_BARS: [u16; 5] = [38, 52, 30, 46, 34];
 const ABOUT_BARS: [u16; 5] = [44, 36, 50, 40, 46];
@@ -592,7 +591,7 @@ impl Listing {
     fn awaited(&self, x: u16, y: u16, buffer: &mut Buffer) {
         let size = x + 3 + REVIEW + 2 + SIZE;
         self.bar(x..x + 1, y, buffer);
-        self.bar(x + 3..x + 3 + REVIEW_BAR, y, buffer);
+        self.bar(x + 3..x + 3 + REVIEW, y, buffer);
         self.bar(size - SIZE_BAR..size, y, buffer);
         self.bar(size + 1..size + 1 + CHANGES, y, buffer);
     }
@@ -628,19 +627,13 @@ impl Listing {
         }
 
         let review = match standing.review_decision {
-            Some(ReviewDecision::Approved) => Some((icon::APPROVED, "approved", added)),
-            Some(ReviewDecision::ChangesRequested) => {
-                Some((icon::CHANGES_REQUESTED, "changes requested", removed))
-            }
-            Some(ReviewDecision::ReviewRequired) => {
-                Some((icon::REVIEW_REQUIRED, "review required", waiting))
-            }
+            Some(ReviewDecision::Approved) => Some((icon::APPROVED, added)),
+            Some(ReviewDecision::ChangesRequested) => Some((icon::CHANGES_REQUESTED, removed)),
+            Some(ReviewDecision::ReviewRequired) => Some((icon::REVIEW_REQUIRED, waiting)),
             None => None,
         };
-        if let Some((glyph, words, style)) = review {
-            let mut pen = Pen { buffer, x: x + 3, y, limit: x + 3 + REVIEW };
-            pen.icon(glyph, style);
-            pen.write(words, style);
+        if let Some((glyph, style)) = review {
+            buffer[(x + 3, y)].set_symbol(glyph).set_style(style);
         }
 
         let plus = format!("+{}", standing.added);

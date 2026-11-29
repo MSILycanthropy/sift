@@ -275,11 +275,7 @@ fn handle(
         Message::Terminal(Event::Key(key)) if screen.choosing.is_open() => {
             screen.choose(Key::from(key), loader);
         }
-        Message::Terminal(Event::Paste(text)) => {
-            if let Some(composer) = &mut screen.composer {
-                composer.paste(&text);
-            }
-        }
+        Message::Terminal(Event::Paste(text)) => screen.paste(&text),
         Message::Wrote { id, done, refused, after } => {
             screen.wrote(&id, done, refused, after, loader);
         }
@@ -710,6 +706,20 @@ impl Screen {
         match change {
             Some(change) => self.changed(change),
             None => Ok(()),
+        }
+    }
+
+    fn paste(&mut self, text: &str) {
+        if let Some(composer) = &mut self.composer {
+            composer.paste(text);
+        } else if self.choosing.is_open() {
+            searched(&mut self.choosing, text);
+        } else if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
+            reviewing.paste(text);
+        } else if let Some(page) = &mut self.page {
+            searched(&mut page.palette, text);
+        } else {
+            searched(&mut self.palette, text);
         }
     }
 
@@ -1456,6 +1466,13 @@ impl Screen {
         frame.render_widget(&mut self.listing, above);
         frame.render_widget(&self.footer(), bottom);
         frame.render_widget(&self.palette, frame.area());
+    }
+}
+
+fn searched<T>(picker: &mut Picker<T>, text: &str) {
+    if matches!(picker.paste(text), Outcome::Typed) {
+        let query = picker.query().to_owned();
+        picker.search(&query);
     }
 }
 

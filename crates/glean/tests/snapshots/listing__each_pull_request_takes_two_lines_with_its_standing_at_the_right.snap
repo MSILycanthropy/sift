@@ -7,14 +7,14 @@ expression: "screen(&mut listed(), 100, 18)"
   │ Open ■ │  Mine ■    Review requested ■    Drafts ■    Closed ■
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
- ▌  Highlight with lumis, its themes, and …  ● ●     approved             +318 −204 ■■■■■   7
+ ▌  Highlight with lumis, its themes, and no SQL  ● ●                     +318 −204 ■■■■■   7
  ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking
 
-    Pair by similarity, not position                 changes requested      +96 −41 ■■■■■   12
+    Pair by similarity, not position                                        +96 −41 ■■■■■   12
      #39 opened last week by bob   branch-39 → main
 
-    Watch the worktree                            ▅  ▅▅▅▅▅▅▅▅▅▅▅▅▅▅          ▅▅▅▅▅▅▅▅ ▅▅▅▅▅
+    Watch the worktree                                              ▅  ▅     ▅▅▅▅▅▅▅▅ ▅▅▅▅▅
      #38 opened last week by carol   branch-38 → main
 
-    Read the terminal's own palette                  review required        +140 −9 ■■■■■
+    Read the terminal's own palette                                         +140 −9 ■■■■■
      #35 opened 2 weeks ago by dave   branch-35 → main

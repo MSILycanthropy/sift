@@ -344,3 +344,26 @@ fn a_whole_word_of_the_query_can_be_deleted() {
     assert_eq!(picker.key(key("C-w")), Outcome::Typed);
     assert_eq!(picker.query(), "so ");
 }
+
+#[test]
+fn pasted_text_lands_in_the_query_as_if_it_had_been_typed() {
+    let mut picker = opened();
+    typed(&mut picker, "Blue ");
+
+    assert_eq!(picker.paste("Train\nand more"), Outcome::Typed);
+    assert_eq!(picker.query(), "Blue Train and more");
+
+    let mut picker = opened();
+    assert_eq!(picker.paste("Green"), Outcome::Typed);
+    assert_eq!(labels(&picker), ["Green Onions", "Blue in Green"]);
+}
+
+#[test]
+fn a_paste_into_a_closed_picker_or_of_nothing_changes_nothing() {
+    let mut closed: Picker<Pick> = Picker::default();
+    assert_eq!(closed.paste("Green"), Outcome::Nothing);
+    assert_eq!(closed.query(), "");
+
+    let mut picker = opened();
+    assert_eq!(picker.paste(""), Outcome::Nothing);
+}

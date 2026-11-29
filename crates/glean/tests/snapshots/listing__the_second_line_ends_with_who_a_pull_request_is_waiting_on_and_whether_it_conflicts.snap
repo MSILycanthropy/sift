@@ -7,14 +7,14 @@ expression: "screen(&mut listing, 100, 17)"
   │ Open ■ │  Mine ■    Review requested ■    Drafts ■    Closed ■
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
-    Waiting on the reader                            review required         +10 −2 ■■■■■
+    Waiting on the reader                                                    +10 −2 ■■■■■
      #1 opened 2 days ago by alice   branch-1 → main  ·  waiting on you
 
-    Waiting on others, and the reader's own          review required         +10 −2 ■■■■■
+    Waiting on others, and the reader's own                                  +10 −2 ■■■■■
      #2 opened 2 days ago by you   branch-2 → main  ·  waiting on bob, carol
 
-    Waiting on more than there is room to name       review required         +10 −2 ■■■■■
+    Waiting on more than there is room to name                               +10 −2 ■■■■■
      #3 opened 2 days ago by erin   branch-3 → main  ·  waiting on a, b +2
 
- ▌  Waiting on nobody, but it conflicts              review required         +10 −2 ■■■■■
+ ▌  Waiting on nobody, but it conflicts                                      +10 −2 ■■■■■
  ▌   #4 opened 2 days ago by dave   branch-4 → main  ·  conflicts

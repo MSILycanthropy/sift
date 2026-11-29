@@ -184,11 +184,7 @@ impl Reviewing {
         if self.palette.is_open() {
             return match self.palette.key(key) {
                 Outcome::Typed => {
-                    let query = self.palette.query().to_owned();
-                    self.palette.search(sift::frame::located(&query).0);
-                    if self.picking != FILES {
-                        self.palette.lead(diff::leading(&query));
-                    }
+                    self.search();
                     Ok(Asked::Nothing)
                 }
                 Outcome::Chosen { target, query } => self.chosen(target, &query),
@@ -200,6 +196,20 @@ impl Reviewing {
         match self.keymap.press(&mut self.pending, key, &holding) {
             Pressed::Command { command, count } => self.act(command, count),
             Pressed::Pending | Pressed::Nothing => Ok(Asked::Nothing),
+        }
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if matches!(self.palette.paste(text), Outcome::Typed) {
+            self.search();
+        }
+    }
+
+    fn search(&mut self) {
+        let query = self.palette.query().to_owned();
+        self.palette.search(sift::frame::located(&query).0);
+        if self.picking != FILES {
+            self.palette.lead(diff::leading(&query));
         }
     }
 

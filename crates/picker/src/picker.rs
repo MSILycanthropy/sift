@@ -155,6 +155,10 @@ impl<T> Picker<T> {
         }
     }
 
+    pub fn paste(&mut self, text: &str) -> Outcome<T> {
+        if self.open && self.query.insert(text) { self.typed() } else { Outcome::Nothing }
+    }
+
     fn typed(&mut self) -> Outcome<T> {
         self.forget();
 

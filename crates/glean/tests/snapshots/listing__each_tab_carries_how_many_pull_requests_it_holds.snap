@@ -7,5 +7,5 @@ expression: "screen(&mut listing, 100, 8)"
   │ Open 4 │  Mine 1    Review requested 0    Drafts 1    Closed 137
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
- ▌  Highlight with lumis, its themes, and …  ● ●     approved             +318 −204 ■■■■■   7  ▐
+ ▌  Highlight with lumis, its themes, and no SQL  ● ●                     +318 −204 ■■■■■   7  ▐
  ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking

@@ -149,9 +149,11 @@ fn a_glow_sweeps_across_the_bars_and_comes_round_again() {
         let buffer = buffer(&mut listing, 100, 8);
         (0..100).map(|x| buffer[(x, 5)].fg).collect::<Vec<Color>>()
     };
-    let (start, midway, around) = (shades(0), shades(1_000), shades(2_000));
+    let start = shades(0);
+    let sweeping: Vec<Vec<Color>> = (1..8).map(|step| shades(step * 250)).collect();
+    let around = shades(2_000);
 
-    assert_ne!(start, midway);
+    assert!(sweeping.iter().any(|shades| *shades != start));
     assert_eq!(start, around);
 }
 
