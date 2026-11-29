@@ -1,0 +1,8 @@
+---
+source: crates/sift/tests/excerpt.rs
+expression: "drawn(&hunk(split), 100).0"
+---
+38  fn theme(name: &str) {                       │38  fn theme(name: &str) {
+39 -    let theme = themes::get(name).unwrap();  │39 +    let theme = themes::get(name).unwrap_or(D
+                                                 │40 +    log(theme);
+40  }                                            │41  }

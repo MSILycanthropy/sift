@@ -1,12 +1,15 @@
 //! The terminal surfaces: the file list, the diff, and the overlays over them.
 
 mod annotation;
+mod excerpt;
 mod icon;
 mod review;
+mod rows;
 mod tree;
 mod viewer;
 
 pub use annotation::{Body, Draw, Text};
+pub use excerpt::Excerpt;
 pub use icon::Icon;
 pub use review::Review;
 pub use tree::{Row, Tree};

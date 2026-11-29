@@ -1,0 +1,9 @@
+---
+source: crates/sift/tests/excerpt.rs
+expression: "drawn(&hunk(unified()), 64).0"
+---
+38 38  fn theme(name: &str) {
+39    -    let theme = themes::get(name).unwrap();
+   39 +    let theme = themes::get(name).unwrap_or(DEFAULT);
+   40 +    log(theme);
+40 41  }
