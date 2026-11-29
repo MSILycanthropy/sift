@@ -74,6 +74,11 @@ pub enum Filter {
     Closed,
 }
 
+impl Filter {
+    pub const ALL: [Self; 5] =
+        [Self::Open, Self::Mine, Self::ReviewRequested, Self::Drafts, Self::Closed];
+}
+
 /// How many pull requests each filter holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Counts {

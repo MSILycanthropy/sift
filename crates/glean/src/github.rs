@@ -5,6 +5,7 @@ mod commits;
 mod counts;
 mod details;
 mod discussing;
+mod forge;
 mod judgement;
 mod landing;
 mod marking;
@@ -13,11 +14,11 @@ mod standings;
 mod viewed;
 
 pub use client::Client;
-pub use pull_requests::{Cursor, Page};
 
 use hue::Rgb;
 use jiff::Timestamp;
 
+use crate::forge::{Cursor, Page};
 use crate::model::{Filter, Repository};
 
 #[derive(Debug, thiserror::Error)]

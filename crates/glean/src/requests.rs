@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::github::{Cursor, Page};
+use crate::forge::{Cursor, Page};
 use crate::model::Filter;
 
 /// One page to ask GitHub for: a filter's first rows, or the rows after the

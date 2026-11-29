@@ -5,7 +5,8 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
-use glean::github::{Client, Error, Page, Result};
+use glean::forge::Page;
+use glean::github::{Client, Error, Result};
 use glean::model::{Counts, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict};
 use jiff::Timestamp;
 use sift::diff::Side;

@@ -2,30 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::github::{Client, Result, colour, moment, printable, search};
+use crate::github::{Client, Cursor, Page, Result, colour, moment, printable, search};
 use crate::model::{Branch, Filter, Label, PullRequest, Repository, State};
 
 const QUERY: &str = include_str!("pull_requests.graphql");
 
 const GHOST: &str = "ghost";
-
-/// Where the next page of a listing starts. Only GitHub can make one.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Cursor(String);
-
-/// One page of a listing, who asked for it, and where the next one starts if
-/// there is more.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Page {
-    pub pull_requests: Vec<PullRequest>,
-    pub viewer: String,
-    pub next: Option<Cursor>,
-}
-
-impl Page {
-    pub const ROWS: usize = 20;
-    pub const MOST: usize = 100;
-}
 
 #[derive(Serialize)]
 struct Variables<'cursor> {
@@ -119,7 +101,7 @@ impl Client {
             name: repository.name.clone(),
             search: format!("{} sort:updated-desc", search(repository, filter)),
             first: rows.clamp(1, Page::MOST),
-            after: after.map(|cursor| cursor.0.as_str()),
+            after: after.map(Cursor::as_str),
         };
 
         read(self.query(QUERY, variables)?)
@@ -137,7 +119,7 @@ fn read(data: Data) -> Result<Page> {
         })
         .collect::<Result<_>>()?;
     let page_info = data.search.page_info;
-    let next = page_info.end_cursor.filter(|_| page_info.has_next_page).map(Cursor);
+    let next = page_info.end_cursor.filter(|_| page_info.has_next_page).map(Cursor::new);
 
     Ok(Page { pull_requests, viewer: printable(data.viewer.login), next })
 }

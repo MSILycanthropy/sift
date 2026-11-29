@@ -15,6 +15,7 @@ use sift::syntax::Syntax;
 use sift::theme::Theme;
 use sift::ui::{Draw, Excerpt, Mode, Presentation};
 
+use crate::forge::{Feature, Features};
 use crate::model::{
     Activity, Change, ChangeKind, Check, CheckState, Commit, Details, MergeMethod, Mergeability,
     Placement, PullRequest, Readiness, Repository, ReviewDecision, ReviewState, Role, State,
@@ -121,6 +122,7 @@ pub struct Conversation {
     area: Rect,
     main: Rect,
     keys: Keys,
+    features: Features,
     bypass: bool,
     buttons: Vec<Button>,
     hover: Option<Position>,
@@ -152,6 +154,7 @@ impl Conversation {
             area: Rect::default(),
             main: Rect::default(),
             keys: Keys::default(),
+            features: Features::all(),
             bypass: false,
             buttons: Vec::new(),
             hover: None,
@@ -405,6 +408,10 @@ impl Conversation {
         self.keys = keys;
     }
 
+    pub fn support(&mut self, features: Features) {
+        self.features = features;
+    }
+
     pub const fn details(&self) -> &Details {
         &self.details
     }
@@ -650,22 +657,25 @@ impl Conversation {
                 }
                 Entry::Thread(thread) => {
                     let drawn = self.thread_box(thread, selected, folded, width);
-                    let end = lines.len() + drawn.len();
+                    let resolves = self.features.has(Feature::ResolveThreads);
+                    let end = lines.len() + drawn.len() - if resolves { 2 } else { 0 };
                     if drawn.len() > 6 {
                         let inside = 2 * RAILED;
                         let room = width.saturating_sub(inside + RAILED);
                         buttons.push(Button {
                             entry: index,
-                            lines: end - 6..end - 3,
+                            lines: end - 4..end - 1,
                             columns: inside..inside + room,
                             action: Action::Reply,
                         });
-                        buttons.push(Button {
-                            entry: index,
-                            lines: end - 2..end - 1,
-                            columns: inside..inside + pressing(thread).len(),
-                            action: Action::Resolve,
-                        });
+                        if resolves {
+                            buttons.push(Button {
+                                entry: index,
+                                lines: end..end + 1,
+                                columns: inside..inside + pressing(thread).len(),
+                                action: Action::Resolve,
+                            });
+                        }
                     }
                     lines.extend(drawn);
                 }
@@ -707,7 +717,8 @@ impl Conversation {
                             press(end - 4, RAILED..RAILED + wide, Action::Bypass);
                         }
                     }
-                    if self.pull_request.state == State::Open {
+                    let drafts = self.features.has(Feature::Drafts);
+                    if drafts && self.pull_request.state == State::Open {
                         let (asking, link) = STILL;
                         let pad = width.saturating_sub(asking.len() + link.len());
                         press(
@@ -1008,15 +1019,16 @@ impl Conversation {
             field.bottom(),
         ];
         lines.extend(reply.into_iter().map(|line| frame.row(line.spans)));
-        lines.push(frame.rule());
-        let button = pressing(thread);
-        let pressed = Style::new()
-            .fg(Color::from(self.colors.tints.foreground))
-            .bg(Color::from(self.colors.tints.gutter));
-        lines.push(frame.row(vec![
-            Span::styled(button, pressed),
-            Span::styled(format!("  {}", self.keys.resolve), self.faint()),
-        ]));
+        if self.features.has(Feature::ResolveThreads) {
+            let pressed = Style::new()
+                .fg(Color::from(self.colors.tints.foreground))
+                .bg(Color::from(self.colors.tints.gutter));
+            lines.push(frame.rule());
+            lines.push(frame.row(vec![
+                Span::styled(pressing(thread), pressed),
+                Span::styled(format!("  {}", self.keys.resolve), self.faint()),
+            ]));
+        }
         lines.push(frame.bottom());
 
         self.railed(lines).collect()
@@ -1346,6 +1358,7 @@ impl Conversation {
         };
         match self.pull_request.state {
             State::Merged => None,
+            State::Closed if !self.features.has(Feature::Reopen) => None,
             State::Closed => Some((" Reopen pull request ".to_owned(), None)),
             State::Draft => Some((" Ready for review ".to_owned(), close)),
             State::Open => Some((format!(" {words}{method} "), close)),

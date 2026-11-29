@@ -83,6 +83,7 @@ struct Tab {
 pub struct Listing {
     repository: Repository,
     filter: Filter,
+    offered: Vec<Filter>,
     tabs: [Tab; FILTERS.len()],
     counts: Option<Counts>,
     viewer: Option<String>,
@@ -98,6 +99,7 @@ impl Listing {
         Self {
             repository,
             filter,
+            offered: Filter::ALL.to_vec(),
             tabs: Default::default(),
             counts: None,
             viewer: None,
@@ -107,6 +109,21 @@ impl Listing {
             now: Timestamp::UNIX_EPOCH,
             colors,
         }
+    }
+
+    pub fn offer(&mut self, filters: &[Filter]) {
+        if let Some(first) = filters.first() {
+            self.offered = filters.to_vec();
+            if !filters.contains(&self.filter) {
+                self.filter = *first;
+            }
+        }
+    }
+
+    fn turned(&self, by: usize) -> Filter {
+        let at = self.offered.iter().position(|offered| *offered == self.filter).unwrap_or(0);
+
+        self.offered[(at + by) % self.offered.len()]
     }
 
     pub fn list(&mut self, filter: Filter, pull_requests: Vec<PullRequest>) {
@@ -258,11 +275,11 @@ impl Listing {
             Command::Top => 0,
             Command::Bottom => last,
             Command::NextFilter => {
-                self.filter = FILTERS[(at + 1) % FILTERS.len()].0;
+                self.filter = self.turned(1);
                 return;
             }
             Command::PreviousFilter => {
-                self.filter = FILTERS[(at + FILTERS.len() - 1) % FILTERS.len()].0;
+                self.filter = self.turned(self.offered.len() - 1);
                 return;
             }
         };
@@ -355,16 +372,16 @@ impl Listing {
     }
 
     fn filters(&self) -> tabs::Tabs {
-        let tabs = FILTERS.iter().map(|(filter, label)| {
+        let tabs = self.offered.iter().map(|filter| {
             let count = self
                 .counts
                 .map_or_else(|| icon::COUNTING.to_owned(), |counts| counts.of(*filter).to_string());
-            tabs::Tab::new(*label).count(count)
+            tabs::Tab::new(FILTERS[slot(*filter)].1).count(count)
         });
 
         tabs::Tabs {
             tabs: tabs.collect(),
-            chosen: slot(self.filter),
+            chosen: self.offered.iter().position(|offered| *offered == self.filter).unwrap_or(0),
             inset: 1,
             styles: self.colors.tabs(),
         }
@@ -381,7 +398,7 @@ impl Listing {
 
     pub fn click(&mut self, column: u16, row: u16) {
         if let Some(clicked) = self.filters().at(Self::filters_at(self.area), column, row) {
-            self.filter = FILTERS[clicked].0;
+            self.filter = self.offered.get(clicked).copied().unwrap_or(self.filter);
             return;
         }
         let body = self.area.y + HEAD;

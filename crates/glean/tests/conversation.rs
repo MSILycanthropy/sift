@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use glean::forge::{Feature, Features};
 use glean::model::{
     Activity, Branch, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, Label,
     MergeMethod, Mergeability, Placement, PullRequest, Readiness, Repository, Review,
@@ -396,6 +397,33 @@ fn found(page: &mut Conversation, words: &str) -> (u16, u16, Buffer) {
     let (x, y) = place.expect("the words are drawn");
 
     (x, y, buffer)
+}
+
+#[test]
+fn a_forge_that_cannot_resolve_threads_draws_no_resolve_button() {
+    let mut page = loaded();
+    page.support(Features::all().without(Feature::ResolveThreads));
+    let drawn = screen(&mut page, 120, 52);
+    let (x, y, _) = found(&mut page, "Reply…");
+
+    assert!(!drawn.contains("Resolve conversation"));
+    assert_eq!(page.click(x, y), Some(Action::Reply));
+}
+
+#[test]
+fn a_forge_without_drafts_or_reopening_offers_neither() {
+    let limited = Features::all().without(Feature::Drafts).without(Feature::Reopen);
+    let offered = |state: State| {
+        let mut page = standing_as(state, details());
+        page.support(limited.clone());
+        page.run(Action::Bottom);
+        screen(&mut page, 120, 60)
+    };
+    let (open, closed) = (offered(State::Open), offered(State::Closed));
+
+    assert!(open.contains(" Merge pull request "));
+    assert!(!open.contains("Convert to draft"));
+    assert!(!closed.contains("Reopen pull request"));
 }
 
 #[test]

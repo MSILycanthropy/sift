@@ -3,6 +3,7 @@
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
@@ -11,8 +12,9 @@ use clap::Parser;
 use glean::checkout::{Changes, Checkout};
 use glean::config::Config;
 use glean::diff;
+use glean::forge::{Feature, Features, Forge, Page};
 use glean::frame::{self, Action};
-use glean::github::{Client, Page};
+use glean::github::Client;
 use glean::model::{
     Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, State, Verdict,
 };
@@ -42,7 +44,7 @@ enum Error {
     #[error(transparent)]
     Model(#[from] glean::model::Error),
     #[error(transparent)]
-    GitHub(#[from] glean::github::Error),
+    Forge(#[from] glean::forge::Error),
     #[error(transparent)]
     Config(#[from] config::Error),
     #[error(transparent)]
@@ -122,11 +124,11 @@ enum Choice {
 /// Everything the loop wakes for.
 enum Message {
     Terminal(Event),
-    Listed(Request, glean::github::Result<Page>),
-    Stood(glean::github::Result<Vec<(String, Standing)>>),
+    Listed(Request, glean::forge::Result<Page>),
+    Stood(glean::forge::Result<Vec<(String, Standing)>>),
     Settled(Filter),
-    Counted(glean::github::Result<Counts>),
-    Detailed(String, glean::github::Result<Details>),
+    Counted(glean::forge::Result<Counts>),
+    Detailed(String, glean::forge::Result<Details>),
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Viewed(String, std::result::Result<Vec<PathBuf>, String>),
     Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
@@ -153,7 +155,8 @@ fn list(arguments: Arguments) -> Result<()> {
         None => Repository::of(&directory)?,
     };
     let checkout = Checkout::of(&directory, &repository).map_err(|error| error.to_string());
-    let client = Client::signed_in()?;
+    let forge: Arc<dyn Forge> = Arc::new(Client::signed_in().map_err(glean::forge::Error::from)?);
+    let features = forge.features();
     let filter = config.filter.unwrap_or_default().into();
     let scheme = config.diff.theme.unwrap_or_default();
     let slots = match scheme {
@@ -179,11 +182,15 @@ fn list(arguments: Arguments) -> Result<()> {
         tick(sender.clone(), interval);
     }
     let requests = Requests::default();
-    let mut loader = Loader { client, repository: repository.clone(), sender, requests };
+    let reviewing = reviewing.retain(|binding| features.binds(binding.name));
+    let paging = paging.retain(|binding| features.binds(binding.name));
+    let mut loader = Loader { forge, repository: repository.clone(), sender, requests };
     loader.count();
-    loader.refresh(filter, 0);
     let mut listing = Listing::new(repository.clone(), filter, colors);
+    listing.offer(features.filters());
+    let filter = listing.filter();
     listing.label(config.labels.unwrap_or_default());
+    loader.refresh(filter, 0);
     let mut screen = Screen {
         listing,
         palette: Picker::new(tints.picker()),
@@ -194,6 +201,7 @@ fn list(arguments: Arguments) -> Result<()> {
         tints,
         checkout,
         repository,
+        features,
         colors,
         viewer: None,
         paging,
@@ -341,10 +349,10 @@ fn handle(
     Ok(false)
 }
 
-/// What it takes to ask GitHub for something off the thread that draws and
+/// What it takes to ask the forge for something off the thread that draws and
 /// hand the answer to the loop, and what is being asked for now.
 struct Loader {
-    client: Client,
+    forge: Arc<dyn Forge>,
     repository: Repository,
     sender: Sender<Message>,
     requests: Requests,
@@ -377,22 +385,19 @@ impl Loader {
 
     fn send(&self, request: Request) {
         let (client, repository, sender) =
-            (self.client.clone(), self.repository.clone(), self.sender.clone());
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
         thread::Builder::new()
             .name("list".to_owned())
             .spawn(move || {
                 let filter = request.filter;
                 let listed =
                     client.pull_requests(&repository, filter, request.rows, request.after.as_ref());
-                let ids: Vec<String> = listed
-                    .iter()
-                    .flat_map(|page| &page.pull_requests)
-                    .map(|pull_request| pull_request.id.clone())
-                    .collect();
+                let found: Vec<PullRequest> =
+                    listed.iter().flat_map(|page| page.pull_requests.clone()).collect();
                 if sender.send(Message::Listed(request, listed)).is_err() {
                     return;
                 }
-                for answer in client.standings(&ids) {
+                for answer in client.standings(&repository, &found) {
                     if sender.send(Message::Stood(answer)).is_err() {
                         return;
                     }
@@ -404,7 +409,7 @@ impl Loader {
 
     fn open(&self, pull_request: PullRequest, checkout: Checkout) {
         let (client, repository, sender) =
-            (self.client.clone(), self.repository.clone(), self.sender.clone());
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
         thread::Builder::new()
             .name("open".to_owned())
             .spawn(move || {
@@ -421,7 +426,7 @@ impl Loader {
 
     fn detail(&self, pull_request: &PullRequest) {
         let (client, repository, sender) =
-            (self.client.clone(), self.repository.clone(), self.sender.clone());
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
         let (id, number) = (pull_request.id.clone(), pull_request.number);
         thread::Builder::new()
             .name("detail".to_owned())
@@ -432,8 +437,12 @@ impl Loader {
     }
 
     fn viewed(&self, pull_request: &PullRequest) {
+        if !self.forge.features().has(Feature::ViewedFiles) {
+            let _ = self.sender.send(Message::Viewed(pull_request.id.clone(), Ok(Vec::new())));
+            return;
+        }
         let (client, repository, sender) =
-            (self.client.clone(), self.repository.clone(), self.sender.clone());
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
         let (id, number) = (pull_request.id.clone(), pull_request.number);
         thread::Builder::new()
             .name("viewed".to_owned())
@@ -445,7 +454,12 @@ impl Loader {
     }
 
     fn mark(&self, pull_request: PullRequest, path: PathBuf, viewed: bool) {
-        let (client, sender) = (self.client.clone(), self.sender.clone());
+        if !self.forge.features().has(Feature::ViewedFiles) {
+            let marked = Message::Marked { id: pull_request.id, path, viewed, refused: None };
+            let _ = self.sender.send(marked);
+            return;
+        }
+        let (client, sender) = (self.forge.clone(), self.sender.clone());
         thread::Builder::new()
             .name("mark".to_owned())
             .spawn(move || {
@@ -459,7 +473,7 @@ impl Loader {
     }
 
     fn write(&self, pull_request: PullRequest, write: Write) {
-        let (client, sender) = (self.client.clone(), self.sender.clone());
+        let (client, sender) = (self.forge.clone(), self.sender.clone());
         let after = match &write {
             Write::Resolve { thread, resolved } => After::Undo(thread.clone(), !resolved),
             Write::Merge(_) | Write::Close(_) | Write::Draft(_) => After::Relist,
@@ -507,7 +521,7 @@ impl Loader {
 
     fn count(&self) {
         let (client, repository, sender) =
-            (self.client.clone(), self.repository.clone(), self.sender.clone());
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
         thread::Builder::new()
             .name("count".to_owned())
             .spawn(move || {
@@ -560,6 +574,7 @@ struct Screen {
     tints: Tints,
     checkout: std::result::Result<Checkout, String>,
     repository: Repository,
+    features: Features,
     colors: Colors,
     viewer: Option<String>,
     paging: Keymap<page::Action>,
@@ -670,10 +685,11 @@ impl Screen {
         let Some(page) = &self.page else {
             return;
         };
-        let mut entries = vec![
-            Entry::new(Choice::Submit(Verdict::Approve), "Approve"),
-            Entry::new(Choice::Submit(Verdict::RequestChanges), "Request changes"),
-        ];
+        let mut entries = vec![Entry::new(Choice::Submit(Verdict::Approve), "Approve")];
+        if self.features.has(Feature::RequestChanges) {
+            let ask = Choice::Submit(Verdict::RequestChanges);
+            entries.push(Entry::new(ask, "Request changes"));
+        }
         if page.conversation.pending().is_some() {
             let submit = "Submit pending review as a comment";
             entries.push(Entry::new(Choice::Submit(Verdict::Comment), submit));
@@ -793,6 +809,10 @@ impl Screen {
                 page.notice = Some("this pull request is already merged".to_owned());
                 return;
             }
+            State::Closed if !self.features.has(Feature::Reopen) => {
+                page.notice = Some("a closed pull request stays closed here".to_owned());
+                return;
+            }
             State::Closed => {
                 entries.push(Entry::new(Choice::Do(Write::Close(false)), "Reopen pull request"));
             }
@@ -827,7 +847,10 @@ impl Screen {
                     entries.extend(merges);
                     entries.extend(queues);
                 }
-                entries.push(Entry::new(Choice::Do(Write::Draft(true)), "Convert to draft"));
+                if self.features.has(Feature::Drafts) {
+                    let draft = Choice::Do(Write::Draft(true));
+                    entries.push(Entry::new(draft, "Convert to draft"));
+                }
             }
         }
         if matches!(pull_request.state, State::Open | State::Draft) {
@@ -903,6 +926,7 @@ impl Screen {
         }
         conversation.highlight(self.diff.theme.syntax.clone());
         conversation.present(self.diff.presentation);
+        conversation.support(self.features.clone());
         conversation.label(Keys {
             reply: page::key(&self.paging, "reply"),
             resolve: page::key(&self.paging, "resolve-thread"),
@@ -917,7 +941,7 @@ impl Screen {
         });
     }
 
-    fn detailed(&mut self, id: &str, detailed: glean::github::Result<Details>) -> Result<()> {
+    fn detailed(&mut self, id: &str, detailed: glean::forge::Result<Details>) -> Result<()> {
         let Some(page) = &mut self.page else {
             return Ok(());
         };

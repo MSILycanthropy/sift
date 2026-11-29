@@ -455,6 +455,33 @@ fn the_next_filter_moves_the_pill_along_and_wraps_at_either_end() {
 }
 
 #[test]
+fn a_list_offers_only_the_filters_its_forge_has() {
+    let mut listing = listed();
+    listing.offer(&[Filter::Open, Filter::Closed]);
+    let drawn = screen(&mut listing, 100, 10);
+
+    assert!(drawn.contains("Open"));
+    assert!(drawn.contains("Closed"));
+    assert!(!drawn.contains("Review requested"));
+    assert!(!drawn.contains("Drafts"));
+
+    listing.run(Command::NextFilter);
+    assert_eq!(listing.filter(), Filter::Closed);
+
+    listing.run(Command::NextFilter);
+    assert_eq!(listing.filter(), Filter::Open);
+}
+
+#[test]
+fn a_list_started_on_a_filter_its_forge_lacks_shows_the_first_it_has() {
+    let mut listing = listed();
+    listing.run(Command::NextFilter);
+    listing.offer(&[Filter::Open, Filter::Closed]);
+
+    assert_eq!(listing.filter(), Filter::Open);
+}
+
+#[test]
 fn a_filter_not_yet_answered_holds_its_rows_places_with_bars() {
     let mut listing = listed();
     listing.run(Command::NextFilter);

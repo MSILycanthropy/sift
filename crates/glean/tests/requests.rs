@@ -4,7 +4,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
-use glean::github::{Client, Cursor, Page};
+use glean::forge::{Cursor, Page};
+use glean::github::Client;
 use glean::model::{Filter, Repository};
 use glean::requests::{Request, Requests};
 
