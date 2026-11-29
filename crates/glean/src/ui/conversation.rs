@@ -11,9 +11,9 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
-use sift::diff::Source;
 use sift::syntax::Syntax;
-use sift::ui::{Indicators, Presentation};
+use sift::theme::Theme;
+use sift::ui::{Draw, Excerpt, Mode, Presentation};
 
 use crate::model::{
     Activity, Change, ChangeKind, Check, CheckState, Commit, Details, Mergeability, Placement,
@@ -109,7 +109,7 @@ pub struct Conversation {
     syntax: Syntax,
     written: BTreeMap<(u64, usize), Vec<Line<'static>>>,
     presentation: Presentation,
-    quoted: BTreeMap<u64, Vec<Line<'static>>>,
+    quoted: BTreeMap<(u64, usize), Vec<Line<'static>>>,
 }
 
 impl Conversation {
@@ -632,6 +632,7 @@ impl Conversation {
         let said = nested.saturating_sub(RAILED);
         if self.written.keys().any(|(_, drawn)| ![room, nested, said].contains(drawn)) {
             self.written.clear();
+            self.quoted.clear();
         }
         let mut wanted: Vec<(String, usize)> = Vec::new();
         for entry in &self.entries {
@@ -647,9 +648,10 @@ impl Conversation {
                             .iter()
                             .map(|comment| (comment.body.trim().to_owned(), said)),
                     );
-                    let key = quoting(thread);
+                    let inner = width.saturating_sub(RAILED + 2);
+                    let key = (quoting(thread), inner);
                     if !self.quoted.contains_key(&key) {
-                        let quote = self.quote(thread);
+                        let quote = self.quote(thread, inner);
                         self.quoted.insert(key, quote);
                     }
                 }
@@ -940,98 +942,38 @@ impl Conversation {
         lines
     }
 
-    fn quote(&self, thread: &Thread) -> Vec<Line<'static>> {
-        let numbered = numbered(&thread.excerpt);
-        let shown = &numbered[numbered.len().saturating_sub(EXCERPT)..];
-        let tab = " ".repeat(self.presentation.tab_width.max(1));
-        let code: Vec<String> = shown
-            .iter()
-            .map(|(_, code)| code.chars().skip(1).collect::<String>().replace('\t', &tab))
-            .collect();
-        let source = Source::new(code.join("\n"));
-        let highlighting = self.syntax.highlight(&source, &thread.path).ok();
-        let plain = Self::ink(self.colors.tints.foreground);
+    fn quote(&self, thread: &Thread, width: usize) -> Vec<Line<'static>> {
+        let look = Presentation { mode: Mode::Unified, ..self.presentation };
+        let theme = Theme { tints: self.colors.tints, syntax: self.syntax.clone() };
+        let Ok(excerpt) = Excerpt::of_hunk(&thread.excerpt, &thread.path, look, &theme) else {
+            return Vec::new();
+        };
+        let excerpt = excerpt.last(EXCERPT);
+        let width = u16::try_from(width).unwrap_or(u16::MAX);
+        let area = Rect::new(0, 0, width, excerpt.height(width));
+        let mut buffer = Buffer::empty(area);
+        excerpt.render(area, &mut buffer);
 
-        code.iter()
-            .enumerate()
-            .map(|(index, text)| {
-                let mut spans = Vec::new();
-                let mut at = 0;
-                let coloured = highlighting.as_ref().map_or(&[][..], |found| found.line(index));
-                for highlight in coloured {
-                    let (start, end) = (highlight.span.start, highlight.span.end.min(text.len()));
-                    let (Some(before), Some(inside)) = (text.get(at..start), text.get(start..end))
-                    else {
-                        continue;
-                    };
-                    spans.push(Span::styled(before.to_owned(), plain));
-                    spans.push(Span::styled(inside.to_owned(), Self::ink(highlight.color)));
-                    at = end;
-                }
-                spans.push(Span::styled(text.get(at..).unwrap_or_default().to_owned(), plain));
-
-                Line::from(spans)
+        (0..area.height)
+            .map(|y| {
+                let cells = (0..area.width).map(|x| &buffer[(x, y)]);
+                Line::from(
+                    cells
+                        .map(|cell| Span::styled(cell.symbol().to_owned(), cell.style()))
+                        .collect::<Vec<_>>(),
+                )
             })
             .collect()
     }
 
     fn excerpt(&self, thread: &Thread, frame: &Frame) -> Vec<Line<'static>> {
-        let numbered = numbered(&thread.excerpt);
-        let shown = &numbered[numbered.len().saturating_sub(EXCERPT)..];
-        let quoted = match self.quoted.get(&quoting(thread)) {
-            Some(quoted) => quoted.clone(),
-            None => self.quote(thread),
-        };
-        let digits = shown
-            .iter()
-            .filter_map(|(number, _)| *number)
-            .max()
-            .map_or(0, |widest| widest.to_string().len());
         let inner = frame.width.saturating_sub(2);
-        let tints = self.colors.tints;
-        let look = self.presentation;
+        let quoted = match self.quoted.get(&(quoting(thread), inner)) {
+            Some(quoted) => quoted.clone(),
+            None => self.quote(thread, inner),
+        };
 
-        shown
-            .iter()
-            .zip(quoted)
-            .map(|((number, code), text)| {
-                let (sign, tint, ink) = match code.chars().next() {
-                    Some('+') => ("+", tints.added, tints.added_text),
-                    Some('-') => ("-", tints.removed, tints.removed_text),
-                    _ => (" ", tints.background, tints.added_text),
-                };
-                let changed = sign != " ";
-                let tint = Color::from(if look.backgrounds { tint } else { tints.background });
-                let mut spans = Vec::new();
-                if look.line_numbers {
-                    let number = number.map_or_else(String::new, |number| number.to_string());
-                    spans.push(Span::styled(
-                        format!(" {number:>digits$} "),
-                        Self::ink(tints.gutter).bg(tint),
-                    ));
-                }
-                let marker = match look.indicators {
-                    Indicators::None => "",
-                    Indicators::Bars if changed => "▎",
-                    Indicators::Signs if changed => sign,
-                    Indicators::Bars | Indicators::Signs => " ",
-                };
-                spans.push(Span::styled(marker, Self::ink(ink).bg(tint)));
-                let used: usize = spans.iter().map(Span::width).sum();
-                let mut room = inner.saturating_sub(used);
-                for span in text.spans {
-                    if room == 0 {
-                        break;
-                    }
-                    let cut = clipped(&span.content, room);
-                    room = room.saturating_sub(Span::raw(cut.as_str()).width());
-                    spans.push(Span::styled(cut, span.style.bg(tint)));
-                }
-                spans.push(Span::styled(" ".repeat(room), Style::new().bg(tint)));
-
-                frame.flush(spans)
-            })
-            .collect()
+        quoted.into_iter().map(|line| frame.flush(line.spans)).collect()
     }
 
     fn verdict_of_checks(&self) -> Rgb {
@@ -1483,35 +1425,6 @@ impl Frame {
 
 fn quoting(thread: &Thread) -> u64 {
     hashed(&format!("{}\n{}", thread.path.display(), thread.excerpt))
-}
-
-fn numbered(hunk: &str) -> Vec<(Option<usize>, &str)> {
-    let mut lines = hunk.lines();
-    let header = lines.next().filter(|header| header.starts_with("@@")).unwrap_or_default();
-    let start = |sign: char| {
-        let range = header.split_whitespace().find_map(|word| word.strip_prefix(sign))?;
-
-        range.split(',').next()?.parse::<usize>().ok()
-    };
-    let (mut old, mut new) = (start('-'), start('+'));
-    let step = |number: &mut Option<usize>| {
-        let at = *number;
-        *number = at.map(|at| at + 1);
-        at
-    };
-
-    lines
-        .filter(|code| !code.starts_with("@@"))
-        .map(|code| match code.chars().next() {
-            Some('+') => (step(&mut new), code),
-            Some('-') => (step(&mut old), code),
-            Some('\\') => (None, code),
-            _ => {
-                step(&mut old);
-                (step(&mut new), code)
-            }
-        })
-        .collect()
 }
 
 fn hashed(text: &str) -> u64 {

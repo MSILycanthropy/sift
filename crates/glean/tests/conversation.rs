@@ -462,10 +462,10 @@ fn an_excerpt_is_drawn_the_way_the_diff_is_set_to_be_drawn() {
     let bars = Presentation { indicators: Indicators::Bars, ..plain };
     let unnumbered = Presentation { line_numbers: false, ..signs };
 
-    assert_eq!(quoted(plain).0, " 38     ");
-    assert_eq!(quoted(signs).0, " 38 +    ");
-    assert_eq!(quoted(bars).0, " 38 ▎    ");
-    assert_eq!(quoted(unnumbered).0, "+    ");
+    assert_eq!(quoted(plain).0, "   38     ");
+    assert_eq!(quoted(signs).0, "   38 +    ");
+    assert_eq!(quoted(bars).0, "   38 ▎    ");
+    assert_eq!(quoted(unnumbered).0, "  +    ");
 }
 
 #[test]
