@@ -1,0 +1,15 @@
+[package]
+name = "editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Text typed into a terminal screen: one line or many, wrapped at words, with styles the program lays over it."
+
+[dependencies]
+keys = { path = "../keys" }
+ratatui.workspace = true
+tui-textarea-2 = { version = "0.14.0", default-features = false, features = ["no-backend"] }
+
+[lints]
+workspace = true

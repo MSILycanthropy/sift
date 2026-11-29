@@ -14,6 +14,8 @@ crates they share:
   key press amounts to, and rebinding them from a settings file.
 - `crates/hints` — the footer along the bottom of a screen: status on the left,
   key hints on the right, read from a key map or given by hand.
+- `crates/editor` — text typed into a screen: one line or many, wrapped at
+  words, with styles the program lays over it.
 - `crates/picker` — a box to type in over a list to pick from, for commands,
   files, or anything else a program can name.
 - `crates/tabs` — a row of tabs: one chosen, each with a count, and which one a

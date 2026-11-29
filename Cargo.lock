@@ -816,6 +816,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
+name = "editor"
+version = "0.1.0"
+dependencies = [
+ "keys",
+ "ratatui",
+ "tui-textarea-2",
+]
+
+[[package]]
 name = "either"
 version = "1.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2003,6 +2012,7 @@ dependencies = [
  "clap",
  "comrak",
  "config",
+ "editor",
  "gix",
  "hints",
  "host",
@@ -3210,6 +3220,7 @@ dependencies = [
 name = "picker"
 version = "0.1.0"
 dependencies = [
+ "editor",
  "hints",
  "insta",
  "keys",
@@ -4716,6 +4727,19 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "tui-textarea-2"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d351ca8b305cd07f07e206ed020ddeeb28869ad7e728298dbbc664393a10d3f3"
+dependencies = [
+ "portable-atomic",
+ "ratatui-core",
+ "ratatui-widgets",
+ "unicode-segmentation",
+ "unicode-width",
+]
 
 [[package]]
 name = "typed-arena"
