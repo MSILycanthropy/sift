@@ -1,0 +1,202 @@
+{
+  "pagelen": 20,
+  "size": 3,
+  "page": 1,
+  "values": [
+    {
+      "type": "pullrequest",
+      "id": 7,
+      "title": "Publish the package",
+      "description": null,
+      "state": "OPEN",
+      "draft": true,
+      "author": {
+        "display_name": "Ada L",
+        "uuid": "{aaaa}",
+        "type": "user",
+        "nickname": "ada l"
+      },
+      "source": {
+        "branch": {
+          "name": "publish"
+        },
+        "commit": {
+          "hash": "222222222222",
+          "type": "commit"
+        },
+        "repository": {
+          "full_name": "tools/kit"
+        }
+      },
+      "destination": {
+        "branch": {
+          "name": "main"
+        },
+        "commit": {
+          "hash": "111111111111",
+          "type": "commit"
+        },
+        "repository": {
+          "full_name": "tools/kit"
+        }
+      },
+      "created_on": "2026-07-09T10:59:54+02:00",
+      "updated_on": "2026-07-09T11:30:00+02:00",
+      "comment_count": 0,
+      "links": {
+        "html": {
+          "href": "https://bitbucket.org/tools/kit/pull-requests/7"
+        }
+      },
+      "participants": [],
+      "reviewers": []
+    },
+    {
+      "type": "pullrequest",
+      "id": 5,
+      "title": "Wrap long lines",
+      "description": "Wraps at words.\r\n\r\nCloses #3.",
+      "state": "OPEN",
+      "draft": false,
+      "author": {
+        "display_name": "Grace H",
+        "uuid": "{bbbb}",
+        "type": "user",
+        "nickname": "grace h"
+      },
+      "source": {
+        "branch": {
+          "name": "wrap"
+        },
+        "commit": {
+          "hash": "333333333333",
+          "type": "commit"
+        },
+        "repository": {
+          "full_name": "tools/kit"
+        }
+      },
+      "destination": {
+        "branch": {
+          "name": "main"
+        },
+        "commit": {
+          "hash": "111111111111",
+          "type": "commit"
+        },
+        "repository": {
+          "full_name": "tools/kit"
+        }
+      },
+      "created_on": "2026-07-01T08:00:00.123456+00:00",
+      "updated_on": "2026-07-08T09:15:00.000001+00:00",
+      "comment_count": 4,
+      "task_count": 0,
+      "links": {
+        "html": {
+          "href": "https://bitbucket.org/tools/kit/pull-requests/5"
+        }
+      },
+      "participants": [
+        {
+          "type": "participant",
+          "user": {
+            "display_name": "Ada L",
+            "uuid": "{aaaa}",
+            "type": "user",
+            "nickname": "ada l"
+          },
+          "role": "REVIEWER",
+          "approved": true,
+          "state": "approved"
+        },
+        {
+          "type": "participant",
+          "user": {
+            "display_name": "Linus T",
+            "uuid": "{cccc}",
+            "type": "user",
+            "nickname": "linus t"
+          },
+          "role": "REVIEWER",
+          "approved": false,
+          "state": null
+        },
+        {
+          "type": "participant",
+          "user": {
+            "display_name": "Ethan K",
+            "uuid": "{eeee}",
+            "type": "user",
+            "nickname": "ethan k"
+          },
+          "role": "PARTICIPANT",
+          "approved": false,
+          "state": "changes_requested"
+        },
+        {
+          "type": "participant",
+          "user": {
+            "display_name": "Grace H",
+            "uuid": "{bbbb}",
+            "type": "user",
+            "nickname": "grace h"
+          },
+          "role": "PARTICIPANT",
+          "approved": false,
+          "state": null
+        }
+      ],
+      "reviewers": [
+        {
+          "display_name": "Ada L",
+          "uuid": "{aaaa}",
+          "type": "user",
+          "nickname": "ada l"
+        },
+        {
+          "display_name": "Linus T",
+          "uuid": "{cccc}",
+          "type": "user",
+          "nickname": "linus t"
+        }
+      ],
+      "queued": false
+    },
+    {
+      "type": "pullrequest",
+      "id": 4,
+      "title": "Old idea",
+      "description": "",
+      "state": "DECLINED",
+      "draft": false,
+      "author": null,
+      "source": {
+        "branch": {
+          "name": "idea"
+        },
+        "commit": null
+      },
+      "destination": {
+        "branch": {
+          "name": "main"
+        },
+        "commit": {
+          "hash": "111111111111",
+          "type": "commit"
+        },
+        "repository": {
+          "full_name": "tools/kit"
+        }
+      },
+      "created_on": "2026-06-01T08:00:00+00:00",
+      "updated_on": "2026-06-02T08:00:00+00:00",
+      "comment_count": 0,
+      "links": {
+        "html": {
+          "href": "https://bitbucket.org/tools/kit/pull-requests/4"
+        }
+      }
+    }
+  ]
+}

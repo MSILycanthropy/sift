@@ -1,5 +1,6 @@
 //! A terminal client for GitHub pull requests, built on Sift.
 
+pub mod bitbucket;
 pub mod checkout;
 pub mod command;
 pub mod config;

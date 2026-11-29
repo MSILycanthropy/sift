@@ -1,0 +1,27 @@
+{
+  "pagelen": 50,
+  "size": 3,
+  "values": [
+    {
+      "key": "b1",
+      "type": "build",
+      "state": "SUCCESSFUL",
+      "name": "build",
+      "url": "https://ci.example/1"
+    },
+    {
+      "key": "t1",
+      "type": "build",
+      "state": "FAILED",
+      "name": "test",
+      "url": "https://ci.example/2"
+    },
+    {
+      "key": "lint",
+      "type": "build",
+      "state": "INPROGRESS",
+      "name": null,
+      "url": ""
+    }
+  ]
+}

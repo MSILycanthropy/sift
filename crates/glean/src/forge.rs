@@ -12,9 +12,10 @@ use sift::diff::Side;
 use crate::model::{
     Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository, Standing, Verdict,
 };
-use crate::{forgejo, github};
+use crate::{bitbucket, forgejo, github};
 
 const CODEBERG: &str = "codeberg.org";
+const BITBUCKET: &str = "bitbucket.org";
 
 /// What went wrong asking a forge for something, in that forge's own words.
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +24,8 @@ pub enum Error {
     GitHub(#[from] github::Error),
     #[error(transparent)]
     Forgejo(#[from] forgejo::Error),
+    #[error(transparent)]
+    Bitbucket(#[from] bitbucket::Error),
     #[error(
         "Glean cannot tell what forge {0} is: if it runs Forgejo, add \"{0}\" = \"forgejo\" under [forges] in config.toml"
     )]
@@ -37,6 +40,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Kind {
     GitHub,
     Forgejo,
+    Bitbucket,
 }
 
 impl Kind {
@@ -44,6 +48,7 @@ impl Kind {
         let known = match host {
             Remote::GITHUB => Some(Self::GitHub),
             CODEBERG => Some(Self::Forgejo),
+            BITBUCKET => Some(Self::Bitbucket),
             _ => None,
         };
 
@@ -62,6 +67,7 @@ pub fn connect(remote: &Remote, chosen: &BTreeMap<String, Kind>) -> Result<Arc<d
     Ok(match kind {
         Kind::GitHub => Arc::new(github::Client::signed_in()?),
         Kind::Forgejo => Arc::new(forgejo::Client::signed_in(&address)?),
+        Kind::Bitbucket => Arc::new(bitbucket::Client::signed_in()?),
     })
 }
 
@@ -227,4 +233,21 @@ pub trait Forge: Send + Sync {
     fn close(&self, pull_request: &PullRequest, closed: bool) -> Result<()>;
 
     fn draft(&self, pull_request: &PullRequest, draft: bool) -> Result<()>;
+}
+
+pub(crate) fn printable(text: String) -> String {
+    if text.chars().any(char::is_control) {
+        return text.chars().filter(|character| !character.is_control()).collect();
+    }
+
+    text
+}
+
+pub(crate) fn prose(text: String) -> String {
+    let harmless = |character: char| !character.is_control() || matches!(character, '\n' | '\t');
+    if text.chars().all(harmless) {
+        return text;
+    }
+
+    text.chars().filter(|character| harmless(*character)).collect()
 }

@@ -1,0 +1,206 @@
+---
+source: crates/glean/tests/bitbucket.rs
+expression: details
+---
+Details {
+    body: "Wraps at words.\n\nCloses #3.",
+    role: None,
+    pending: None,
+    timeline: [
+        Commit(
+            Commit {
+                id: "aaaa000000000000000000000000000000000000",
+                headline: "Wrap at words",
+                author: "Grace H",
+                created: 2026-07-01T07:55:00Z,
+                checks: None,
+            },
+        ),
+        Change(
+            Change {
+                actor: "Grace H",
+                at: 2026-07-01T08:31:00Z,
+                kind: ReviewRequested {
+                    reviewer: "Linus T",
+                },
+            },
+        ),
+        Comment(
+            Comment {
+                id: "/repositories/tools/kit/pullrequests/5/comments/90",
+                author: "Ada L",
+                role: None,
+                body: "Nice, I'll look today.",
+                created: 2026-07-01T09:00:00Z,
+                edited: false,
+                pending: false,
+            },
+        ),
+        Change(
+            Change {
+                actor: "Grace H",
+                at: 2026-07-01T09:30:00Z,
+                kind: ReadyForReview,
+            },
+        ),
+        Review(
+            Review {
+                id: "Ethan K@2026-07-02T10:00:00+00:00",
+                author: "Ethan K",
+                state: ChangesRequested,
+                body: "",
+                submitted: Some(
+                    2026-07-02T10:00:00Z,
+                ),
+            },
+        ),
+        Commit(
+            Commit {
+                id: "3333333333333333333333333333333333333333",
+                headline: "Keep the cursor in view",
+                author: "Grace H",
+                created: 2026-07-03T07:59:00Z,
+                checks: None,
+            },
+        ),
+        Change(
+            Change {
+                actor: "Grace H",
+                at: 2026-07-03T08:10:00Z,
+                kind: Retitled {
+                    from: "Wrap long lines!",
+                    to: "Wrap long lines",
+                },
+            },
+        ),
+        Review(
+            Review {
+                id: "Ada L@2026-07-04T12:00:00+00:00",
+                author: "Ada L",
+                state: Approved,
+                body: "",
+                submitted: Some(
+                    2026-07-04T12:00:00Z,
+                ),
+            },
+        ),
+        Comment(
+            Comment {
+                id: "/repositories/tools/kit/pullrequests/5/comments/95",
+                author: "Grace H",
+                role: None,
+                body: "Thanks!",
+                created: 2026-07-06T10:00:00Z,
+                edited: false,
+                pending: false,
+            },
+        ),
+    ],
+    threads: [
+        Thread {
+            id: "/repositories/tools/kit/pullrequests/5/comments/91",
+            review: None,
+            path: "src/wrap.rs",
+            placement: Lines {
+                side: New,
+                lines: 9..=11,
+            },
+            excerpt: "",
+            comments: [
+                Comment {
+                    id: "/repositories/tools/kit/pullrequests/5/comments/91",
+                    author: "Ada L",
+                    role: None,
+                    body: "Is this off by one?",
+                    created: 2026-07-02T10:00:00Z,
+                    edited: false,
+                    pending: false,
+                },
+                Comment {
+                    id: "/repositories/tools/kit/pullrequests/5/comments/92",
+                    author: "Grace H",
+                    role: None,
+                    body: "It was. Fixed.",
+                    created: 2026-07-03T09:00:00Z,
+                    edited: false,
+                    pending: false,
+                },
+            ],
+            resolved: true,
+        },
+        Thread {
+            id: "/repositories/tools/kit/pullrequests/5/comments/94",
+            review: None,
+            path: "src/lines.rs",
+            placement: Lines {
+                side: Old,
+                lines: 8..=8,
+            },
+            excerpt: "",
+            comments: [
+                Comment {
+                    id: "/repositories/tools/kit/pullrequests/5/comments/94",
+                    author: "Ethan K",
+                    role: None,
+                    body: "Why was this removed?",
+                    created: 2026-07-06T09:00:00Z,
+                    edited: false,
+                    pending: true,
+                },
+            ],
+            resolved: false,
+        },
+    ],
+    reviewers: [
+        Reviewer {
+            login: "Ada L",
+            state: Some(
+                Approved,
+            ),
+        },
+        Reviewer {
+            login: "Linus T",
+            state: None,
+        },
+    ],
+    assignees: [],
+    participants: [
+        "Ada L",
+        "Linus T",
+        "Ethan K",
+        "Grace H",
+    ],
+    checks: [
+        Check {
+            name: "build",
+            state: Passed,
+            url: Some(
+                "https://ci.example/1",
+            ),
+        },
+        Check {
+            name: "test",
+            state: Failed,
+            url: Some(
+                "https://ci.example/2",
+            ),
+        },
+        Check {
+            name: "lint",
+            state: Running,
+            url: None,
+        },
+    ],
+    merge_methods: [
+        Merge,
+        Squash,
+        Rebase,
+    ],
+    state: Some(
+        Open,
+    ),
+    auto_merge: None,
+    auto_merge_allowed: false,
+    readiness: Blocked,
+    can_bypass: false,
+}

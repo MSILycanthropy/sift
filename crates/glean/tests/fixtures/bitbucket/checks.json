@@ -1,0 +1,33 @@
+{
+  "size": 4,
+  "values": [
+    {
+      "type": "pullrequest_state_check",
+      "status": "PASSED",
+      "required": true,
+      "blocking": false
+    },
+    {
+      "type": "current_user_permission_check",
+      "status": "FAILED",
+      "required": true,
+      "blocking": true
+    },
+    {
+      "type": "git_mergeability_check",
+      "status": "PASSED",
+      "required": true,
+      "blocking": false,
+      "reason": "clean"
+    },
+    {
+      "type": "standard_merge_check",
+      "status": "FAILED",
+      "required": true,
+      "blocking": true,
+      "check": {
+        "kind": "minimum_approvals"
+      }
+    }
+  ]
+}

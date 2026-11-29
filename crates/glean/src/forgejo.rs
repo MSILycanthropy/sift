@@ -15,6 +15,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 
 use crate::fetch::Failure;
+use crate::forge::{printable, prose};
 use crate::model::CheckState;
 
 #[derive(Debug, thiserror::Error)]
@@ -87,21 +88,4 @@ fn reported(state: &str) -> Option<CheckState> {
         "pending" => Some(CheckState::Pending),
         _ => None,
     }
-}
-
-fn printable(text: String) -> String {
-    if text.chars().any(char::is_control) {
-        return text.chars().filter(|character| !character.is_control()).collect();
-    }
-
-    text
-}
-
-fn prose(text: String) -> String {
-    let harmless = |character: char| !character.is_control() || matches!(character, '\n' | '\t');
-    if text.chars().all(harmless) {
-        return text;
-    }
-
-    text.chars().filter(|character| harmless(*character)).collect()
 }

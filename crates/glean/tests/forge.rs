@@ -53,11 +53,12 @@ fn a_command_for_a_missing_feature_loses_its_keys() {
 }
 
 #[test]
-fn github_and_codeberg_are_known_without_being_named() {
+fn github_codeberg_and_bitbucket_are_known_without_being_named() {
     let chosen = BTreeMap::new();
 
     assert_eq!(Kind::of("github.com", &chosen), Some(Kind::GitHub));
     assert_eq!(Kind::of("codeberg.org", &chosen), Some(Kind::Forgejo));
+    assert_eq!(Kind::of("bitbucket.org", &chosen), Some(Kind::Bitbucket));
     assert_eq!(Kind::of("git.example.org", &chosen), None);
 }
 
