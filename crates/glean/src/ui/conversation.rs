@@ -13,11 +13,11 @@ use ratatui::widgets::Widget;
 use sift::syntax::Syntax;
 
 use crate::model::{
-    Activity, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, Mergeability,
-    Placement, PullRequest, Repository, ReviewDecision, ReviewState, State, Thread,
+    Activity, Change, ChangeKind, Check, CheckState, Commit, Details, Mergeability, Placement,
+    PullRequest, Repository, ReviewDecision, ReviewState, Role, State, Thread,
 };
-use crate::page::Action;
-use crate::ui::{Colors, Heading, Markdown, Pill, Reading, Tab, ago, icon};
+use crate::page::{self, Action};
+use crate::ui::{Colors, Heading, Markdown, Pill, Reading, Subject, Tab, ago, icon};
 
 const MARGIN: u16 = 2;
 const SIDEBAR: u16 = 30;
@@ -25,10 +25,11 @@ const WIDEST: u16 = 96;
 const NARROWEST_WITH_SIDEBAR: u16 = 100;
 const NARROWEST: u16 = 24;
 const TAB: &str = "    ";
+const RAIL: &str = "│ ";
+const YOURSELF: &str = "yourself";
 const HASH: usize = 7;
-const EXCERPT: usize = 3;
+const EXCERPT: usize = 4;
 const MOST_CHECKS: usize = 12;
-const PANEL: u8 = 0x0c;
 const SWEEP: i64 = 2_000;
 const GLOW: i64 = 22;
 const FAINTEST: i64 = 0x24;
@@ -43,8 +44,8 @@ enum Progress {
     Failed(String),
 }
 
-/// Something said on the pull request, drawn as a box: who said it, how, and
-/// the threads it opened on lines of the diff.
+/// Something said on the pull request: who said it, how, and the pills that
+/// say what they are to it. A review's threads follow it as entries of their own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Post {
     author: String,
@@ -52,13 +53,14 @@ struct Post {
     at: Option<Timestamp>,
     state: Option<ReviewState>,
     body: String,
-    threads: Vec<Thread>,
+    tags: Vec<&'static str>,
 }
 
 /// One stop of the cursor on the timeline.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Entry {
     Post(Post),
+    Thread(Thread),
     Verdict { author: String, state: ReviewState, at: Option<Timestamp> },
     Commit(Commit),
     Change(Change),
@@ -99,7 +101,7 @@ impl Conversation {
             progress: Progress::Loading,
             entries: Vec::new(),
             folded: Vec::new(),
-            resolved: false,
+            resolved: true,
             cursor: 0,
             top: 0,
             follow: true,
@@ -196,7 +198,10 @@ impl Conversation {
                 self.resolved = !self.resolved;
                 self.follow = true;
             }
-            Action::Files
+            Action::Comment
+            | Action::Reply
+            | Action::Resolve
+            | Action::Files
             | Action::Browse
             | Action::Reload
             | Action::Palette
@@ -230,13 +235,23 @@ impl Conversation {
             at: Some(self.pull_request.created),
             state: None,
             body: details.body.clone(),
-            threads: Vec::new(),
+            tags: tagged(details.role, false),
         };
         let mut entries = vec![Entry::Post(opening)];
         let mut placed: Vec<&str> = Vec::new();
         for activity in &details.timeline {
             match activity {
-                Activity::Comment(comment) => entries.push(Entry::Post(said(comment))),
+                Activity::Comment(comment) => {
+                    let author = comment.author == self.pull_request.author;
+                    entries.push(Entry::Post(Post {
+                        author: comment.author.clone(),
+                        did: "commented",
+                        at: Some(comment.created),
+                        state: None,
+                        body: comment.body.clone(),
+                        tags: tagged(comment.role, author),
+                    }));
+                }
                 Activity::Commit(commit) => entries.push(Entry::Commit(commit.clone())),
                 Activity::Change(change) => entries.push(Entry::Change(change.clone())),
                 Activity::Review(review) => {
@@ -255,14 +270,17 @@ impl Conversation {
                             state,
                             at: review.submitted,
                         }),
-                        (false, state) => entries.push(Entry::Post(Post {
-                            author: review.author.clone(),
-                            did: reviewed(state),
-                            at: review.submitted,
-                            state: Some(state),
-                            body: review.body.clone(),
-                            threads,
-                        })),
+                        (false, state) => {
+                            entries.push(Entry::Post(Post {
+                                author: review.author.clone(),
+                                did: reviewed(state),
+                                at: review.submitted,
+                                state: Some(state),
+                                body: review.body.clone(),
+                                tags: Vec::new(),
+                            }));
+                            entries.extend(threads.into_iter().map(Entry::Thread));
+                        }
                     }
                 }
             }
@@ -276,8 +294,9 @@ impl Conversation {
                     at: Some(first.created),
                     state: Some(ReviewState::Commented),
                     body: String::new(),
-                    threads: vec![thread.clone()],
+                    tags: Vec::new(),
                 }));
+                entries.push(Entry::Thread(thread.clone()));
             }
         }
         entries.push(Entry::Merge);
@@ -310,6 +329,28 @@ impl Conversation {
         }
     }
 
+    pub fn thread(&self) -> Option<&Thread> {
+        match self.entries.get(self.cursor)? {
+            Entry::Thread(thread) => Some(thread),
+            _ => None,
+        }
+    }
+
+    pub fn replying(&self) -> Option<Subject> {
+        let thread = self.thread()?;
+        let author = match thread.comments.first() {
+            Some(first) if Some(&first.author) == self.viewer.as_ref() => YOURSELF.to_owned(),
+            Some(first) => first.author.clone(),
+            None => String::new(),
+        };
+
+        Some(Subject::Thread { id: thread.id.clone(), author })
+    }
+
+    pub fn holding(&self) -> Vec<&'static str> {
+        if self.thread().is_some() { vec![page::THREAD] } else { Vec::new() }
+    }
+
     pub fn threads(&self) -> &[Thread] {
         &self.details.threads
     }
@@ -320,10 +361,6 @@ impl Conversation {
 
     fn person(&self, login: &str) -> Style {
         Self::ink(self.colors.person(&self.name(login))).add_modifier(Modifier::BOLD)
-    }
-
-    fn panel(&self) -> Color {
-        Color::from(self.colors.tints.background.blend(self.colors.tints.foreground, PANEL))
     }
 
     fn pill(&self, words: &str, color: Rgb) -> Vec<Span<'static>> {
@@ -390,12 +427,16 @@ impl Conversation {
     }
 
     pub fn heading(&self) -> Heading {
+        let loaded = self.progress == Progress::Loaded;
+
         Heading {
             repository: self.repository.clone(),
             pull_request: self.pull_request.clone(),
             viewer: self.viewer.clone(),
-            commits: self.entries.iter().filter(|entry| matches!(entry, Entry::Commit(_))).count(),
-            checks: self.details.checks.len(),
+            commits: loaded.then(|| {
+                self.entries.iter().filter(|entry| matches!(entry, Entry::Commit(_))).count()
+            }),
+            checks: loaded.then_some(self.details.checks.len()),
             colors: self.colors,
         }
     }
@@ -404,15 +445,21 @@ impl Conversation {
         let mut lines = Vec::new();
         let mut starts = Vec::new();
         for (index, entry) in self.entries.iter().enumerate() {
-            if index > 0 {
+            if index > 0 && !matches!(entry, Entry::Thread(_)) {
                 lines.push(Line::from(Span::styled("│", self.faint())));
             }
             starts.push(lines.len());
             let selected = index == self.cursor;
             let folded = self.folded.get(index).copied().unwrap_or(false);
             match entry {
+                Entry::Post(post) if post.state.is_some() => {
+                    lines.extend(self.shut(self.review(post, selected, width), folded, width, 1));
+                }
                 Entry::Post(post) => {
-                    lines.extend(self.shut(self.post(post, selected, width), folded, width));
+                    lines.extend(self.shut(self.post(post, selected, width), folded, width, 3));
+                }
+                Entry::Thread(thread) => {
+                    lines.extend(self.thread_box(thread, selected, folded, width));
                 }
                 Entry::Verdict { author, state, at } => {
                     let (glyph, color) = self.opinion(Some(*state));
@@ -426,7 +473,7 @@ impl Conversation {
                     lines.push(self.event(glyph, color, &change.actor, &words, selected));
                 }
                 Entry::Merge => {
-                    lines.extend(self.shut(self.merge(selected, width), folded, width));
+                    lines.extend(self.shut(self.merge(selected, width), folded, width, 1));
                 }
             }
         }
@@ -442,18 +489,23 @@ impl Conversation {
     }
 
     fn write(&mut self, width: usize) {
-        let room = Frame { width, edge: Style::new(), panel: None }.room();
-        if self.written.keys().any(|(_, drawn)| *drawn != room && *drawn + 1 != room) {
+        let room = Frame { width, edge: Style::new() }.room();
+        let nested = room.saturating_sub(RAIL.len());
+        let said = nested.saturating_sub(RAIL.len());
+        if self.written.keys().any(|(_, drawn)| ![room, nested, said].contains(drawn)) {
             self.written.clear();
         }
         let mut wanted: Vec<(String, usize)> = Vec::new();
         for entry in &self.entries {
-            if let Entry::Post(post) = entry {
-                wanted.push((post.body.trim().to_owned(), room));
-                let said = post.threads.iter().flat_map(|thread| &thread.comments);
-                wanted.extend(
-                    said.map(|comment| (comment.body.trim().to_owned(), room.saturating_sub(1))),
-                );
+            match entry {
+                Entry::Post(post) => {
+                    let width = if post.state.is_some() { nested } else { room };
+                    wanted.push((post.body.trim().to_owned(), width));
+                }
+                Entry::Thread(thread) => wanted.extend(
+                    thread.comments.iter().map(|comment| (comment.body.trim().to_owned(), said)),
+                ),
+                _ => {}
             }
         }
         for (text, width) in wanted {
@@ -466,22 +518,34 @@ impl Conversation {
         }
     }
 
-    fn shut(&self, drawn: Vec<Line<'static>>, folded: bool, width: usize) -> Vec<Line<'static>> {
-        if !folded || drawn.len() < 3 {
+    fn shut(
+        &self,
+        mut drawn: Vec<Line<'static>>,
+        folded: bool,
+        width: usize,
+        kept: usize,
+    ) -> Vec<Line<'static>> {
+        if !folded || drawn.len() < kept + 2 {
             return drawn;
         }
-        let hidden = drawn.len() - 2;
-        let edge = drawn[0].spans.first().map_or_else(Style::new, |span| span.style);
-        let frame = Frame { width, edge, panel: Some(self.panel()) };
+        let boxed = drawn[0].spans.first().is_some_and(|span| span.content.starts_with('╭'));
+        let bottom = if boxed { drawn.pop() } else { None };
+        let hidden = drawn.len() - kept;
         let words = match hidden {
-            1 => "▸ 1 line folded".to_owned(),
-            hidden => format!("▸ {hidden} lines folded"),
+            1 => format!("{} 1 line folded", icon::SHUT),
+            hidden => format!("{} {hidden} lines folded", icon::SHUT),
         };
-        let mut ends = drawn.into_iter();
-        let top = ends.next().expect("a box has a top");
-        let bottom = ends.next_back().expect("a box has a bottom");
+        let words = Span::styled(words, self.muted());
+        let edge = drawn[0].spans.first().map_or_else(Style::new, |span| span.style);
+        drawn.truncate(kept);
+        drawn.push(if boxed {
+            Frame { width, edge }.row(vec![words])
+        } else {
+            Line::from(vec![Span::styled(RAIL, self.faint()), words])
+        });
+        drawn.extend(bottom);
 
-        vec![top, frame.row(vec![Span::styled(words, self.muted())]), bottom]
+        drawn
     }
 
     fn edge(&self, selected: bool) -> Style {
@@ -508,23 +572,20 @@ impl Conversation {
     fn commit(&self, commit: &Commit, selected: bool, width: usize) -> Line<'static> {
         let hash: String = commit.id.chars().take(HASH).collect();
         let checked = commit.checks.map(|state| self.checked(state));
-        let room = width.saturating_sub(2 + HASH + 2 + 3);
+        let room = width.saturating_sub(2 + 2 + 2 + HASH);
         let headline = clipped(&commit.headline, room);
         let pad = room.saturating_sub(Span::raw(headline.as_str()).width());
         let headline_style =
             if selected { Style::new().add_modifier(Modifier::BOLD) } else { Style::new() };
-        let mut spans = vec![
-            Span::styled(format!("{} ", icon::COMMIT), self.edge(selected)),
-            Span::styled(hash, Self::ink(self.colors.accent)),
-            Span::raw("  "),
-            Span::styled(headline, headline_style),
-        ];
-        if let Some((glyph, color)) = checked {
-            spans.push(Span::raw(" ".repeat(pad + 1)));
-            spans.push(Span::styled(glyph, Self::ink(color)));
-        }
+        let (glyph, color) = checked.unwrap_or((" ", self.colors.tints.muted));
 
-        Line::from(spans)
+        Line::from(vec![
+            Span::styled(format!("{} ", icon::COMMIT), self.edge(selected)),
+            Span::styled(headline, headline_style),
+            Span::raw(" ".repeat(pad + 1)),
+            Span::styled(format!("{glyph} "), Self::ink(color)),
+            Span::styled(hash, Self::ink(self.colors.accent)),
+        ])
     }
 
     fn changed(&self, change: &Change) -> (&'static str, Rgb, String) {
@@ -561,120 +622,208 @@ impl Conversation {
         }
     }
 
-    fn post(&self, post: &Post, selected: bool, width: usize) -> Vec<Line<'static>> {
-        let frame = Frame { width, edge: self.edge(selected), panel: Some(self.panel()) };
-        let (glyph, color) = match post.state {
-            Some(state) => self.opinion(Some(state)),
-            None => (icon::COMMENT, self.colors.tints.muted),
-        };
-        let mut title = vec![
-            Span::styled(format!("{glyph} "), Self::ink(color)),
-            Span::styled(self.name(&post.author), self.person(&post.author)),
-        ];
-        match post.state {
-            Some(ReviewState::Approved) => {
-                title.push(Span::raw("  "));
-                title.extend(self.pill("Approved", self.colors.tints.added_text));
-                title.push(Span::styled(format!("  {}", self.age(post.at)), self.muted()));
-            }
+    fn titled(&self, post: &Post) -> Vec<Span<'static>> {
+        let mut title = vec![Span::styled(self.name(&post.author), self.person(&post.author))];
+        let pill = match post.state {
+            Some(ReviewState::Approved) => Some(("Approved", self.colors.tints.added_text)),
             Some(ReviewState::ChangesRequested) => {
-                title.push(Span::raw("  "));
-                title.extend(self.pill("Changes requested", self.colors.tints.removed_text));
-                title.push(Span::styled(format!("  {}", self.age(post.at)), self.muted()));
+                Some(("Changes requested", self.colors.tints.removed_text))
             }
-            _ => title
-                .push(Span::styled(format!("  {}  {}", post.did, self.age(post.at)), self.muted())),
+            _ => None,
+        };
+        match pill {
+            Some((words, color)) => {
+                title.push(Span::raw(" "));
+                title.extend(self.pill(words, color));
+                title.push(Span::styled(format!(" {}", self.age(post.at)), self.muted()));
+            }
+            None => title
+                .push(Span::styled(format!(" {} {}", post.did, self.age(post.at)), self.muted())),
         }
+
+        title
+    }
+
+    fn tags(&self, words: &[&'static str]) -> Vec<Span<'static>> {
         let mut tags = Vec::new();
-        if post.author == self.pull_request.author {
-            tags.extend(self.pill("Author", self.colors.tints.muted));
+        for word in words {
+            if !tags.is_empty() {
+                tags.push(Span::raw(" "));
+            }
+            tags.extend(self.pill(word, self.colors.tints.muted));
         }
-        let mut lines = vec![frame.top(title, tags)];
+
+        tags
+    }
+
+    fn post(&self, post: &Post, selected: bool, width: usize) -> Vec<Line<'static>> {
+        let frame = Frame { width, edge: self.edge(selected) };
+        let mut lines =
+            vec![frame.lid(), frame.split(self.titled(post), self.tags(&post.tags)), frame.rule()];
         let body = post.body.trim();
         for line in self.markdown(body, frame.room()) {
             lines.push(frame.row(line.spans));
         }
-        if body.is_empty() && post.threads.is_empty() {
+        if body.is_empty() {
             lines.push(frame.row(vec![Span::styled("No description provided.", self.muted())]));
-        }
-        for thread in &post.threads {
-            lines.extend(self.thread(thread, &frame));
         }
         lines.push(frame.bottom());
 
         lines
     }
 
-    fn thread(&self, thread: &Thread, frame: &Frame) -> Vec<Line<'static>> {
-        let (line, outdated) = match &thread.placement {
-            Placement::Lines { lines, .. } => (Some(*lines.end()), false),
-            Placement::Outdated { lines, .. } => (Some(*lines.end()), true),
-            Placement::File => (None, false),
-        };
-        let place = match line {
-            Some(line) => format!("{}:{line}", thread.path.display()),
-            None => thread.path.display().to_string(),
-        };
-        let comments = match thread.comments.len() {
-            1 => "1 comment".to_owned(),
-            comments => format!("{comments} comments"),
-        };
-        let shut = thread.resolved && !self.resolved;
-        let mut notes = Vec::new();
-        if outdated {
-            notes.push("outdated");
-        }
-        if thread.resolved {
-            notes.push("resolved");
-        }
-        let marker = if shut { "▸ " } else { "" };
-        let right = format!("{}  {marker}{comments}", notes.join("  "));
-        let mut lines = vec![frame.divider(
-            vec![Span::styled(place, Self::ink(self.colors.accent))],
-            vec![Span::styled(right.trim().to_owned(), self.muted())],
-        )];
-        if shut {
+    fn railed(&self, lines: Vec<Line<'static>>) -> impl Iterator<Item = Line<'static>> {
+        let rail = Span::styled(RAIL, self.faint());
+
+        lines.into_iter().map(move |line| {
+            let mut spans = vec![rail.clone()];
+            spans.extend(line.spans);
+            Line::from(spans)
+        })
+    }
+
+    fn review(&self, post: &Post, selected: bool, width: usize) -> Vec<Line<'static>> {
+        let (glyph, color) = self.opinion(post.state);
+        let mut title = vec![Span::styled(format!("{glyph} "), Self::ink(color))];
+        title.extend(self.titled(post));
+        let mut lines = vec![Line::from(title)];
+        let body = post.body.trim();
+        if body.is_empty() {
             return lines;
         }
+        let frame = Frame { width: width.saturating_sub(RAIL.len()), edge: self.edge(selected) };
+        let mut boxed = vec![frame.lid()];
+        boxed.extend(
+            self.markdown(body, frame.room()).into_iter().map(|line| frame.row(line.spans)),
+        );
+        boxed.push(frame.bottom());
+        lines.extend(self.railed(boxed));
 
-        let hunk: Vec<&str> =
-            thread.excerpt.lines().filter(|code| !code.starts_with("@@")).collect();
-        let room = frame.room();
-        for code in hunk.iter().skip(hunk.len().saturating_sub(EXCERPT)) {
-            let (ground, ink) = match code.chars().next() {
-                Some('+') => (self.colors.tints.added, self.colors.tints.added_text),
-                Some('-') => (self.colors.tints.removed, self.colors.tints.removed_text),
-                _ => (self.colors.tints.filler, self.colors.tints.muted),
-            };
-            let code = clipped(&code.replace('\t', TAB), room.saturating_sub(2));
-            let pad = room.saturating_sub(Span::raw(code.as_str()).width() + 1);
-            let style = Self::ink(ink).bg(Color::from(ground));
-            lines.push(frame.row(vec![Span::styled(format!(" {code}{}", " ".repeat(pad)), style)]));
+        lines
+    }
+
+    fn thread_box(
+        &self,
+        thread: &Thread,
+        selected: bool,
+        folded: bool,
+        width: usize,
+    ) -> Vec<Line<'static>> {
+        let frame = Frame { width: width.saturating_sub(RAIL.len()), edge: self.edge(selected) };
+        let shut = folded != (thread.resolved && !self.resolved);
+        let chevron = format!("{} ", if shut { icon::SHUT } else { icon::OPEN_BELOW });
+        let path = vec![
+            Span::styled(chevron, self.muted()),
+            Span::styled(thread.path.display().to_string(), Self::ink(self.colors.accent)),
+        ];
+        let mut notes = Vec::new();
+        if matches!(thread.placement, Placement::Outdated { .. }) {
+            notes.push("Outdated".to_owned());
         }
-        if !hunk.is_empty() {
-            lines.push(frame.row(Vec::new()));
+        if thread.resolved {
+            notes.push("Resolved".to_owned());
         }
+        if shut {
+            notes.push(match thread.comments.len() {
+                1 => "1 comment".to_owned(),
+                comments => format!("{comments} comments"),
+            });
+        }
+        let notes = vec![Span::styled(notes.join(" · "), self.muted())];
+        if shut {
+            return self.railed(vec![frame.shut(path, notes)]).collect();
+        }
+
+        let mut lines = vec![frame.lid(), frame.split(path, notes)];
+        lines.extend(self.excerpt(&thread.excerpt, &frame));
+        lines.push(frame.rule());
+        lines.extend(self.said(thread, &frame));
+        lines.push(frame.rule());
+        let field = Frame { width: frame.room(), edge: self.faint() };
+        let reply = vec![
+            field.lid(),
+            field.row(vec![Span::styled("Reply…", self.muted())]),
+            field.bottom(),
+        ];
+        lines.extend(reply.into_iter().map(|line| frame.row(line.spans)));
+        lines.push(frame.rule());
+        let button =
+            if thread.resolved { " Unresolve conversation " } else { " Resolve conversation " };
+        let pressed = Style::new()
+            .fg(Color::from(self.colors.tints.foreground))
+            .bg(Color::from(self.colors.tints.gutter));
+        lines.push(frame.row(vec![Span::styled(button, pressed)]));
+        lines.push(frame.bottom());
+
+        self.railed(lines).collect()
+    }
+
+    fn said(&self, thread: &Thread, frame: &Frame) -> Vec<Line<'static>> {
+        let last = thread.comments.len().saturating_sub(1);
+        let mut lines = Vec::new();
         for (index, comment) in thread.comments.iter().enumerate() {
-            if index > 0 {
-                lines.push(frame.row(Vec::new()));
-            }
             let mut heading = vec![
-                Span::raw(" "),
                 Span::styled(self.name(&comment.author), self.person(&comment.author)),
-                Span::styled(format!("  {}", ago(comment.created, self.now)), self.muted()),
+                Span::styled(format!(" {}", ago(comment.created, self.now)), self.muted()),
             ];
             if comment.pending {
-                heading.push(Span::styled("  pending", Self::ink(self.colors.tints.attention)));
+                heading.push(Span::styled(" pending", Self::ink(self.colors.tints.attention)));
             }
-            lines.push(frame.row(heading));
-            for line in self.markdown(comment.body.trim(), frame.room().saturating_sub(1)) {
-                let mut spans = vec![Span::raw(" ")];
+            let author = comment.author == self.pull_request.author;
+            let tags = self.tags(&tagged(comment.role, author));
+            lines.push(frame.split(heading, tags));
+            let thread_line = if index < last { RAIL } else { "  " };
+            let width = frame.room().saturating_sub(RAIL.len());
+            for line in self.markdown(comment.body.trim(), width) {
+                let mut spans = vec![Span::styled(thread_line, self.faint())];
                 spans.extend(line.spans);
                 lines.push(frame.row(spans));
+            }
+            if index < last {
+                lines.push(frame.row(vec![Span::styled(RAIL, self.faint())]));
             }
         }
 
         lines
+    }
+
+    fn excerpt(&self, hunk: &str, frame: &Frame) -> Vec<Line<'static>> {
+        let numbered = numbered(hunk);
+        let shown = &numbered[numbered.len().saturating_sub(EXCERPT)..];
+        let digits = shown
+            .iter()
+            .filter_map(|(number, _)| *number)
+            .max()
+            .map_or(0, |widest| widest.to_string().len());
+        let inner = frame.width.saturating_sub(2);
+        let tints = self.colors.tints;
+
+        shown
+            .iter()
+            .map(|(number, code)| {
+                let mut characters = code.chars();
+                let sign = characters.next().unwrap_or(' ');
+                let (gutter, ground, ink) = match sign {
+                    '+' => (tints.added_emphasis, tints.added, tints.added_text),
+                    '-' => (tints.removed_emphasis, tints.removed, tints.removed_text),
+                    _ => (tints.filler, tints.background, tints.muted),
+                };
+                let number = number.map_or_else(String::new, |number| number.to_string());
+                let number = format!(" {number:>digits$} ");
+                let room = inner.saturating_sub(number.len() + 3);
+                let rest = clipped(&characters.as_str().replace('\t', TAB), room);
+                let code = format!(" {sign} {rest}");
+                let pad = inner.saturating_sub(number.len() + Span::raw(code.as_str()).width());
+
+                frame.flush(vec![
+                    Span::styled(number, Self::ink(ink).bg(Color::from(gutter))),
+                    Span::styled(
+                        format!("{code}{}", " ".repeat(pad)),
+                        Self::ink(ink).bg(Color::from(ground)),
+                    ),
+                ])
+            })
+            .collect()
     }
 
     fn verdict_of_checks(&self) -> Rgb {
@@ -723,7 +872,7 @@ impl Conversation {
         let (glyph, word, color) = self.state();
         let verdict = self.verdict();
         let edge = if selected { self.edge(true) } else { Self::ink(verdict) };
-        let frame = Frame { width, edge, panel: Some(self.panel()) };
+        let frame = Frame { width, edge };
         let title = vec![
             Span::styled(format!("{glyph} "), Self::ink(color)),
             Span::styled("Merge", Self::ink(verdict).add_modifier(Modifier::BOLD)),
@@ -922,7 +1071,7 @@ impl Conversation {
     }
 
     fn skeleton(&self, area: Rect, buffer: &mut Buffer) {
-        let frame = Frame { width: usize::from(area.width), edge: self.faint(), panel: None };
+        let frame = Frame { width: usize::from(area.width), edge: self.faint() };
         let bar = |length: usize, row: usize| -> Vec<Span<'static>> {
             (0..length.min(frame.room()))
                 .map(|column| Span::styled("▅", self.shimmer(column, row)))
@@ -1032,7 +1181,6 @@ impl Widget for &mut Conversation {
 struct Frame {
     width: usize,
     edge: Style,
-    panel: Option<Color>,
 }
 
 impl Frame {
@@ -1068,23 +1216,51 @@ impl Frame {
         self.ruled(("╭", "╮"), left, right)
     }
 
-    fn divider(&self, left: Vec<Span<'static>>, right: Vec<Span<'static>>) -> Line<'static> {
-        self.ruled(("├", "┤"), left, right)
-    }
-
     fn row(&self, content: Vec<Span<'static>>) -> Line<'static> {
         let wide: usize = content.iter().map(Span::width).sum();
         let pad = self.room().saturating_sub(wide);
-        let filled = self.panel.map_or_else(Style::new, |panel| Style::new().bg(panel));
-        let mut spans = vec![Span::styled("│", self.edge), Span::styled(" ", filled)];
-        spans.extend(content.into_iter().map(|span| {
-            let style = filled.patch(span.style);
-            span.style(style)
-        }));
-        spans.push(Span::styled(" ".repeat(pad + 1), filled));
+        let mut spans = vec![Span::styled("│", self.edge), Span::raw(" ")];
+        spans.extend(content);
+        spans.push(Span::raw(" ".repeat(pad + 1)));
         spans.push(Span::styled("│", self.edge));
 
         Line::from(spans)
+    }
+
+    fn flush(&self, content: Vec<Span<'static>>) -> Line<'static> {
+        let wide: usize = content.iter().map(Span::width).sum();
+        let mut spans = vec![Span::styled("│", self.edge)];
+        spans.extend(content);
+        spans.push(Span::raw(" ".repeat(self.width.saturating_sub(2 + wide))));
+        spans.push(Span::styled("│", self.edge));
+
+        Line::from(spans)
+    }
+
+    fn split(&self, left: Vec<Span<'static>>, right: Vec<Span<'static>>) -> Line<'static> {
+        let wide = |spans: &[Span]| spans.iter().map(Span::width).sum::<usize>();
+        let gap = self.room().saturating_sub(wide(&left) + wide(&right));
+        let mut content = left;
+        content.push(Span::raw(" ".repeat(gap)));
+        content.extend(right);
+
+        self.row(content)
+    }
+
+    fn rule(&self) -> Line<'static> {
+        let rule = "─".repeat(self.width.saturating_sub(2));
+
+        Line::from(Span::styled(format!("├{rule}┤"), self.edge))
+    }
+
+    fn lid(&self) -> Line<'static> {
+        let rule = "─".repeat(self.width.saturating_sub(2));
+
+        Line::from(Span::styled(format!("╭{rule}╮"), self.edge))
+    }
+
+    fn shut(&self, left: Vec<Span<'static>>, right: Vec<Span<'static>>) -> Line<'static> {
+        self.ruled(("╶", "╴"), left, right)
     }
 
     fn bottom(&self) -> Line<'static> {
@@ -1094,6 +1270,35 @@ impl Frame {
     }
 }
 
+fn numbered(hunk: &str) -> Vec<(Option<usize>, &str)> {
+    let mut lines = hunk.lines();
+    let header = lines.next().filter(|header| header.starts_with("@@")).unwrap_or_default();
+    let start = |sign: char| {
+        let range = header.split_whitespace().find_map(|word| word.strip_prefix(sign))?;
+
+        range.split(',').next()?.parse::<usize>().ok()
+    };
+    let (mut old, mut new) = (start('-'), start('+'));
+    let step = |number: &mut Option<usize>| {
+        let at = *number;
+        *number = at.map(|at| at + 1);
+        at
+    };
+
+    lines
+        .filter(|code| !code.starts_with("@@"))
+        .map(|code| match code.chars().next() {
+            Some('+') => (step(&mut new), code),
+            Some('-') => (step(&mut old), code),
+            Some('\\') => (None, code),
+            _ => {
+                step(&mut old);
+                (step(&mut new), code)
+            }
+        })
+        .collect()
+}
+
 fn hashed(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
@@ -1101,15 +1306,16 @@ fn hashed(text: &str) -> u64 {
     hasher.finish()
 }
 
-fn said(comment: &Comment) -> Post {
-    Post {
-        author: comment.author.clone(),
-        did: "commented",
-        at: Some(comment.created),
-        state: None,
-        body: comment.body.clone(),
-        threads: Vec::new(),
-    }
+fn tagged(role: Role, author: bool) -> Vec<&'static str> {
+    let role = match role {
+        Role::Owner => Some("Owner"),
+        Role::Member => Some("Member"),
+        Role::Collaborator => Some("Collaborator"),
+        Role::Contributor => Some("Contributor"),
+        Role::None => None,
+    };
+
+    role.into_iter().chain(author.then_some("Author")).collect()
 }
 
 fn reviewed(state: ReviewState) -> &'static str {

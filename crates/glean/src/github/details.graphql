@@ -5,6 +5,7 @@ query Details($owner: String!, $name: String!, $number: Int!) {
     rebaseMergeAllowed
     pullRequest(number: $number) {
       body
+      authorAssociation
       assignees(first: 20) {
         nodes {
           login
@@ -86,6 +87,7 @@ query Details($owner: String!, $name: String!, $number: Int!) {
               body
               createdAt
               lastEditedAt
+              authorAssociation
               state
               diffHunk
               pullRequestReview {
@@ -121,6 +123,7 @@ query Details($owner: String!, $name: String!, $number: Int!) {
             body
             createdAt
             lastEditedAt
+            authorAssociation
           }
           ... on PullRequestReview {
             id

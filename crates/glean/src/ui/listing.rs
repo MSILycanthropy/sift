@@ -344,29 +344,38 @@ impl Listing {
         if area.height < 4 {
             return;
         }
-        let rule = area.y + 3;
-        for x in area.x + MARGIN..limit {
-            buffer[(x, rule)].set_symbol("─").set_style(Self::ink(self.colors.tints.gutter));
+        let filters = Self::filters_at(area);
+        self.filters().render(filters, buffer);
+        let names = filters.y + 1;
+        for x in filters.x..filters.right() {
+            if names < filters.bottom() && icon::COUNTING.starts_with(buffer[(x, names)].symbol()) {
+                buffer[(x, names)].set_style(self.shimmer(x, names));
+            }
         }
-        self.filters().render(Self::filters_at(area), buffer);
     }
 
     fn filters(&self) -> tabs::Tabs {
         let tabs = FILTERS.iter().map(|(filter, label)| {
-            let count =
-                self.counts.map_or_else(String::new, |counts| counts.of(*filter).to_string());
+            let count = self
+                .counts
+                .map_or_else(|| icon::COUNTING.to_owned(), |counts| counts.of(*filter).to_string());
             tabs::Tab::new(*label).count(count)
         });
 
-        tabs::Tabs { tabs: tabs.collect(), chosen: slot(self.filter), styles: self.colors.tabs() }
+        tabs::Tabs {
+            tabs: tabs.collect(),
+            chosen: slot(self.filter),
+            inset: 1,
+            styles: self.colors.tabs(),
+        }
     }
 
     fn filters_at(area: Rect) -> Rect {
         Rect {
             x: area.x + MARGIN,
-            y: area.y + 2,
+            y: area.y + 1,
             width: area.width.saturating_sub(2 * MARGIN),
-            height: u16::from(area.height > 2),
+            height: area.height.saturating_sub(1).min(tabs::Tabs::TALL),
         }
     }
 

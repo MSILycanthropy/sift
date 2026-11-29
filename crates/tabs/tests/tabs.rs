@@ -1,4 +1,4 @@
-//! That a row of tabs draws the chosen one apart, and knows which tab a click landed on.
+//! That a row of tabs draws the chosen one as a box open onto the rule, and knows which tab a click landed on.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -15,66 +15,100 @@ fn row() -> Tabs {
             Tab::new("Closed"),
         ],
         chosen: 1,
+        inset: 1,
         styles: Styles { chosen: Style::new().bg(Color::Blue), ..Styles::default() },
     }
 }
 
-fn drawn(tabs: &Tabs, area: Rect) -> (String, Buffer) {
+fn drawn(tabs: &Tabs, area: Rect) -> (Vec<String>, Buffer) {
     let mut buffer = Buffer::empty(Rect::new(0, 0, area.right(), area.bottom()));
     tabs.render(area, &mut buffer);
-    let text: String = (0..area.right()).map(|x| buffer[(x, area.y)].symbol()).collect();
+    let rows = (area.y..area.bottom())
+        .map(|y| {
+            let row: String = (0..area.right()).map(|x| buffer[(x, y)].symbol()).collect();
+            row.trim_end().to_owned()
+        })
+        .collect();
 
-    (text, buffer)
+    (rows, buffer)
 }
 
 #[test]
-fn each_tab_is_its_name_and_its_count_with_the_chosen_one_capped() {
-    let (text, _) = drawn(&row(), Rect::new(0, 0, 50, 1));
+fn the_chosen_tab_is_a_box_that_opens_onto_the_rule_under_the_row() {
+    let (rows, _) = drawn(&row(), Rect::new(0, 0, 44, 3));
 
-    assert_eq!(text.trim_end(), "  Open 20  \u{e0b6} Mine 3 \u{e0b4}  Commits 4    Closed");
+    assert_eq!(
+        rows,
+        [
+            "            ╭────────╮",
+            "   Open 20  │ Mine 3 │  Commits 4    Closed",
+            "────────────╯        ╰──────────────────────",
+        ]
+    );
 }
 
 #[test]
-fn only_the_chosen_tab_is_filled() {
-    let (_, buffer) = drawn(&row(), Rect::new(0, 0, 50, 1));
-    let filled: Vec<u16> = (0..50).filter(|x| buffer[(*x, 0)].bg == Color::Blue).collect();
+fn only_the_chosen_tabs_name_is_filled() {
+    let (_, buffer) = drawn(&row(), Rect::new(0, 0, 50, 3));
+    let filled: Vec<(u16, u16)> = (0..3)
+        .flat_map(|y| (0..50).map(move |x| (x, y)))
+        .filter(|place| buffer[*place].bg == Color::Blue)
+        .collect();
 
-    assert_eq!(filled, (12..=19).collect::<Vec<u16>>());
+    assert_eq!(filled, (13..=20).map(|x| (x, 1)).collect::<Vec<_>>());
 }
 
 #[test]
-fn a_click_lands_on_the_tab_under_it() {
+fn the_first_tab_chosen_with_no_inset_starts_the_rule() {
+    let tabs = Tabs { chosen: 0, inset: 0, ..row() };
+    let (rows, _) = drawn(&tabs, Rect::new(0, 0, 20, 3));
+
+    assert_eq!(rows[0], "╭─────────╮");
+    assert_eq!(rows[2], "╯         ╰─────────");
+}
+
+#[test]
+fn a_click_lands_on_the_tab_whose_name_is_under_it() {
     let tabs = row();
-    let area = Rect::new(4, 2, 50, 1);
+    let area = Rect::new(4, 2, 50, 3);
 
-    assert_eq!(tabs.at(area, 4, 2), Some(0));
-    assert_eq!(tabs.at(area, 14, 2), Some(0));
-    assert_eq!(tabs.at(area, 15, 2), Some(1));
-    assert_eq!(tabs.at(area, 43, 2), Some(3));
+    assert_eq!(tabs.at(area, 5, 3), Some(0));
+    assert_eq!(tabs.at(area, 15, 3), Some(0));
+    assert_eq!(tabs.at(area, 16, 3), Some(1));
+    assert_eq!(tabs.at(area, 44, 3), Some(3));
 }
 
 #[test]
-fn a_click_off_the_row_or_on_an_inert_tab_lands_on_nothing() {
+fn a_click_off_the_tabs_or_on_an_inert_tab_lands_on_nothing() {
     let tabs = row();
-    let area = Rect::new(4, 2, 50, 1);
+    let area = Rect::new(4, 2, 50, 3);
 
-    assert_eq!(tabs.at(area, 15, 1), None);
-    assert_eq!(tabs.at(area, 3, 2), None);
-    assert_eq!(tabs.at(area, 30, 2), None);
-    assert_eq!(tabs.at(area, 52, 2), None);
+    assert_eq!(tabs.at(area, 16, 2), None);
+    assert_eq!(tabs.at(area, 16, 4), None);
+    assert_eq!(tabs.at(area, 4, 3), None);
+    assert_eq!(tabs.at(area, 31, 3), None);
+    assert_eq!(tabs.at(area, 53, 3), None);
 }
 
 #[test]
 fn the_row_is_as_wide_as_its_tabs() {
     let tabs = row();
-    let (text, _) = drawn(&tabs, Rect::new(0, 0, 60, 1));
+    let (rows, _) = drawn(&tabs, Rect::new(0, 0, 60, 3));
 
-    assert_eq!(usize::from(tabs.width()), text.trim_end().chars().count() + 2);
+    assert_eq!(usize::from(tabs.width()), rows[1].chars().count() - 1 + 2);
 }
 
 #[test]
 fn a_row_wider_than_its_room_is_cut_at_the_edge() {
-    let (text, _) = drawn(&row(), Rect::new(0, 0, 14, 1));
+    let (rows, _) = drawn(&row(), Rect::new(0, 0, 14, 3));
 
-    assert_eq!(text.chars().count(), 14);
+    assert!(rows.iter().all(|row| row.chars().count() <= 14));
+    assert_eq!(rows[2], "────────────╯");
+}
+
+#[test]
+fn with_one_row_to_draw_in_only_the_names_are_drawn() {
+    let (rows, _) = drawn(&row(), Rect::new(0, 0, 44, 1));
+
+    assert_eq!(rows, ["   Open 20  │ Mine 3 │  Commits 4    Closed"]);
 }

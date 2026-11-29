@@ -4,6 +4,7 @@ expression: details
 ---
 Details {
     body: "Moves highlighting off inkjet and onto lumis.\n\nSQL goes: its grammar alone was a third of the binary.",
+    role: Owner,
     timeline: [
         Commit(
             Commit {
@@ -38,6 +39,7 @@ Details {
             Comment {
                 id: "IC_1",
                 author: "monalisa",
+                role: Contributor,
                 body: "Looks good from here.",
                 created: 2026-11-24T12:00:00Z,
                 edited: false,
@@ -124,6 +126,7 @@ Details {
                 Comment {
                     id: "PRRC_1",
                     author: "hubot",
+                    role: Member,
                     body: "Should an unknown name be an error instead?",
                     created: 2026-11-25T10:00:00Z,
                     edited: false,
@@ -132,6 +135,7 @@ Details {
                 Comment {
                     id: "PRRC_2",
                     author: "octocat",
+                    role: None,
                     body: "It is now.",
                     created: 2026-11-25T11:00:00Z,
                     edited: true,
@@ -155,6 +159,7 @@ Details {
                 Comment {
                     id: "PRRC_3",
                     author: "ghost",
+                    role: None,
                     body: "Gone now.",
                     created: 2026-11-25T10:00:00Z,
                     edited: false,

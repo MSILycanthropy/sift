@@ -1,0 +1,16 @@
+---
+source: crates/glean/tests/composer.rs
+expression: "screen(&mut composer, 60, 12)"
+---
+
+
+
+
+
+
+
+╭ Reply to bob ────────────────────────────────────────────╮
+│ Done, see the **new** total.                             │
+│                                                          │
+│ Thanks!                                                  │
+╰─────────────────────────────────── C-s send · Esc cancel ╯

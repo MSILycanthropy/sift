@@ -12,6 +12,8 @@ use sift::command::{self, Command};
 pub enum Action {
     Diff(Command),
     Conversation,
+    Reply,
+    Resolve,
     Back,
     Palette,
     FindFile,
@@ -29,7 +31,9 @@ pub enum Target {
 }
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 8] = [
+pub const HINTED: [&str; 10] = [
+    "reply",
+    "resolve-thread",
     "next-hunk",
     "next-file",
     "toggle-viewed",
@@ -39,6 +43,9 @@ pub const HINTED: [&str; 8] = [
     "conversation",
     "back",
 ];
+
+/// The condition that holds while the cursor is on a thread.
+pub const THREAD: &str = "on a thread";
 
 /// The keys Sift moves between files with that Glean moves between a pull
 /// request's tabs with instead.
@@ -60,6 +67,10 @@ pub fn keymap() -> Result<Keymap<Action>> {
         }
         "Diff" {
             "go-to-line" => A::GoToLine, "Go to a line", ["C-g"];
+        }
+        "Annotations" {
+            "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;
+            "resolve-thread" => A::Resolve, "Resolve the thread, or open it again", ["R"], hint: "resolve", when: THREAD;
         }
     }?;
     let tabbing = Sequence::all(&TABBING)?;

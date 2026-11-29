@@ -3,9 +3,9 @@ source: crates/glean/tests/listing.rs
 expression: "screen(&mut listing, 100, 12)"
 ---
    MSILycanthropy/sift                                                             4 pull requests
-
-  Open   Mine    Review requested    Drafts    Closed
- ──────────────────────────────────────────────────────────────────────────────────────────────────
+  ╭────────╮
+  │ Open ■ │  Mine ■    Review requested ■    Drafts ■    Closed ■
+ ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Highlight with lumis, its themes, and …  ● ●                                              7  ▐
  ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking▐

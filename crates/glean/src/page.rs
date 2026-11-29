@@ -16,6 +16,9 @@ pub enum Action {
     Bottom,
     Fold,
     Resolved,
+    Comment,
+    Reply,
+    Resolve,
     Files,
     Browse,
     Reload,
@@ -24,13 +27,19 @@ pub enum Action {
     Quit,
 }
 
+/// The condition that holds while the cursor is on a thread.
+pub const THREAD: &str = "on a thread";
+
 /// The sections the page's keys are listed under, in order.
 pub const SECTIONS: [&str; 2] = ["General", "Conversation"];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 7] = [
+pub const HINTED: [&str; 10] = [
+    "reply",
+    "resolve-thread",
     "next-entry",
     "fold-entry",
+    "comment",
     "files-changed",
     "resolved-threads",
     "open-in-browser",
@@ -61,16 +70,19 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "last-entry" => A::Bottom, "Last entry", ["G", "End"];
             "fold-entry" => A::Fold, "Fold or unfold", ["Enter"], hint: "fold";
             "resolved-threads" => A::Resolved, "Show or hide resolved threads", ["u"], hint: "resolved";
+            "comment" => A::Comment, "Comment on the pull request", ["c"], hint: "comment";
+            "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;
+            "resolve-thread" => A::Resolve, "Resolve the thread, or open it again", ["R"], hint: "resolve", when: THREAD;
         }
     }?
     .arranged(&SECTIONS))
 }
 
-pub fn commands(keymap: &Keymap<Action>) -> Vec<Entry<Action>> {
+pub fn commands(keymap: &Keymap<Action>, holding: &[&str]) -> Vec<Entry<Action>> {
     keymap
         .bindings()
         .iter()
         .filter(|binding| binding.command != Action::Palette)
-        .filter_map(|binding| Entry::of(binding, &[]))
+        .filter_map(|binding| Entry::of(binding, holding))
         .collect()
 }

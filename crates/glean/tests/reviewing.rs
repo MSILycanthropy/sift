@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use glean::checkout::Changes;
 use glean::diff;
-use glean::model::{Branch, Comment, Placement, PullRequest, Repository, State, Thread};
+use glean::model::{Branch, Comment, Placement, PullRequest, Repository, Role, State, Thread};
 use glean::ui::{Asked, Colors, Heading, Reading, Reviewing};
 use jiff::{SignedDuration, Timestamp};
 use keys::{Key, Sequence};
@@ -51,8 +51,8 @@ fn heading() -> Heading {
         repository: Repository { owner: "MSILycanthropy".to_owned(), name: "sift".to_owned() },
         pull_request: pull_request(),
         viewer: None,
-        commits: 3,
-        checks: 4,
+        commits: Some(3),
+        checks: Some(4),
         colors: Colors::default(),
     }
 }
@@ -182,6 +182,7 @@ fn said(id: &str, author: &str, body: &str) -> Comment {
     Comment {
         id: id.to_owned(),
         author: author.to_owned(),
+        role: Role::None,
         body: body.to_owned(),
         created: Timestamp::UNIX_EPOCH,
         edited: false,
@@ -337,4 +338,69 @@ fn an_unmark_the_forge_refuses_puts_the_mark_back() {
     press(&mut reviewing, "j");
 
     assert!(screen(&mut reviewing, 100, 22).contains("2 files · 1 viewed"));
+}
+
+fn on_a_thread(resolved: bool) -> Reviewing {
+    let mut reviewing = reviewing();
+    let open = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, resolved);
+    reviewing.discuss(&reading(), &[open]).expect("the thread is placed");
+    press(&mut reviewing, "]d");
+
+    reviewing
+}
+
+#[test]
+fn replying_on_a_thread_asks_to_write_to_it_and_names_who_opened_it() {
+    assert_eq!(
+        press(&mut on_a_thread(false), "r"),
+        Asked::Reply { thread: "T_1".to_owned(), author: "bob".to_owned() }
+    );
+}
+
+#[test]
+fn resolving_asks_for_the_opposite_of_where_the_thread_stands() {
+    assert_eq!(
+        press(&mut on_a_thread(false), "R"),
+        Asked::Resolve { thread: "T_1".to_owned(), resolved: true }
+    );
+    assert_eq!(
+        press(&mut on_a_thread(true), "R"),
+        Asked::Resolve { thread: "T_1".to_owned(), resolved: false }
+    );
+}
+
+#[test]
+fn the_thread_keys_do_nothing_and_are_not_hinted_away_from_a_thread() {
+    let mut reviewing = on_a_thread(false);
+    let on = screen(&mut reviewing, 100, 22);
+    press(&mut reviewing, "gg");
+    let away = screen(&mut reviewing, 100, 22);
+
+    assert!(on.contains("r reply  R resolve"));
+    assert!(!away.contains("r reply"));
+    assert_eq!(press(&mut reviewing, "r"), Asked::Nothing);
+    assert_eq!(press(&mut reviewing, "R"), Asked::Nothing);
+}
+
+#[test]
+fn a_reply_to_a_thread_the_reader_opened_is_a_reply_to_themselves() {
+    let changes = Changes {
+        comparison: Comparison::default(),
+        changes: vec![modified("src/other.rs", "one\n", "two\n")],
+        files: vec![PathBuf::from("src/other.rs")],
+    };
+    let heading = Heading { viewer: Some("bob".to_owned()), ..heading() };
+    let keymap = diff::keymap().expect("the diff's keys do not clash");
+    let mut reviewing =
+        Reviewing::new(heading, changes, Presentation::default(), Theme::default(), keymap)
+            .expect("the review draws");
+    let open = thread("T_1", Placement::Lines { side: Side::New, lines: 1..=1 }, false);
+    reviewing.discuss(&reading(), &[open]).expect("the thread is placed");
+    let _ = screen(&mut reviewing, 100, 18);
+    press(&mut reviewing, "]d");
+
+    assert_eq!(
+        press(&mut reviewing, "r"),
+        Asked::Reply { thread: "T_1".to_owned(), author: "yourself".to_owned() }
+    );
 }

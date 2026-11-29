@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use glean::model::{
     Activity, Branch, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, Label,
     Mergeability, Placement, PullRequest, Repository, Review, ReviewDecision, ReviewState,
-    Reviewer, Standing, State, Thread,
+    Reviewer, Role, Standing, State, Thread,
 };
+use glean::page;
 use glean::page::Action;
-use glean::ui::{Colors, Conversation, Tab};
+use glean::ui::{Colors, Conversation, Subject, Tab};
 use hue::Rgb;
 use jiff::{SignedDuration, Timestamp};
 use ratatui::buffer::Buffer;
@@ -57,6 +58,7 @@ fn comment(id: &str, author: &str, body: &str, ago: i64) -> Comment {
     Comment {
         id: id.to_owned(),
         author: author.to_owned(),
+        role: Role::None,
         body: body.to_owned(),
         created: hours(ago),
         edited: false,
@@ -77,6 +79,7 @@ fn commit(id: &str, headline: &str, checks: CheckState, ago: i64) -> Activity {
 fn details() -> Details {
     let asked = ChangeKind::ReviewRequested { reviewer: "bob".to_owned() };
     Details {
+        role: Role::Owner,
         body: "Moves highlighting off inkjet and onto lumis. Themes come from lumis too, so \
                `syntax-theme` names one of its built-ins.\n\nSQL goes: its grammar alone was a \
                third of the binary."
@@ -202,17 +205,17 @@ fn a_page_that_failed_to_load_shows_the_reason() {
 fn the_cursor_walks_the_timeline_an_entry_at_a_time() {
     let mut page = loaded();
     let _ = screen(&mut page, 120, 52);
-    assert_eq!(page.status(), "#42 Open · 1/8");
+    assert_eq!(page.status(), "#42 Open · 1/10");
 
     page.run(Action::Next);
     page.run(Action::Next);
-    assert_eq!(page.status(), "#42 Open · 3/8");
+    assert_eq!(page.status(), "#42 Open · 3/10");
 
     page.run(Action::Bottom);
-    assert_eq!(page.status(), "#42 Open · 8/8");
+    assert_eq!(page.status(), "#42 Open · 10/10");
 
     page.run(Action::Top);
-    assert_eq!(page.status(), "#42 Open · 1/8");
+    assert_eq!(page.status(), "#42 Open · 1/10");
 }
 
 #[test]
@@ -221,7 +224,7 @@ fn a_folded_box_says_how_much_it_is_hiding() {
     let _ = screen(&mut page, 120, 52);
     page.run(Action::Fold);
     let folded = screen(&mut page, 120, 13);
-    assert!(folded.contains("▸ 4 lines folded"));
+    assert!(folded.contains("\u{eb70} 4 lines folded"));
     assert!(!folded.contains("Moves highlighting"));
 
     page.run(Action::Fold);
@@ -232,12 +235,12 @@ fn a_folded_box_says_how_much_it_is_hiding() {
 }
 
 #[test]
-fn resolved_threads_open_when_asked_for() {
+fn resolved_threads_start_open_and_shut_when_asked() {
     let mut page = loaded();
-    assert!(!screen(&mut page, 120, 52).contains("Typo."));
+    assert!(screen(&mut page, 120, 70).contains("Typo."));
 
     page.run(Action::Resolved);
-    assert!(screen(&mut page, 120, 60).contains("Typo."));
+    assert!(!screen(&mut page, 120, 70).contains("Typo."));
 }
 
 #[test]
@@ -259,7 +262,7 @@ fn the_reader_is_you_and_a_merged_pull_request_says_it_merged() {
     let merged = PullRequest { state: State::Merged, ..pull_request() };
     let mut page = Conversation::new(repository, merged, Colors::default());
     page.load(details());
-    let drawn = screen(&mut page, 120, 60);
+    let drawn = screen(&mut page, 120, 80);
 
     assert!(drawn.contains("alice merged 2 commits into main"));
     assert!(drawn.contains("This pull request is merged"));
@@ -296,4 +299,56 @@ fn a_page_too_small_to_draw_in_does_not_panic() {
         let _ = screen(&mut loaded(), width, height);
         let _ = screen(&mut page(), width, height);
     }
+}
+
+fn on_the_first_thread() -> Conversation {
+    let mut page = loaded();
+    let _ = screen(&mut page, 120, 52);
+    for _ in 0..4 {
+        page.run(Action::Next);
+    }
+
+    page
+}
+
+#[test]
+fn each_thread_of_a_review_is_a_stop_of_its_own_that_can_be_replied_to() {
+    let page = on_the_first_thread();
+
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_1"));
+    assert_eq!(page.holding(), [page::THREAD]);
+    assert_eq!(
+        page.replying(),
+        Some(Subject::Thread { id: "T_1".to_owned(), author: "bob".to_owned() })
+    );
+}
+
+#[test]
+fn away_from_a_thread_there_is_nothing_to_reply_to() {
+    let page = loaded();
+
+    assert_eq!((page.thread(), page.replying()), (None, None));
+    assert_eq!(page.holding(), [] as [&str; 0]);
+}
+
+#[test]
+fn a_reply_to_a_thread_the_reader_opened_is_a_reply_to_themselves() {
+    let mut page = on_the_first_thread();
+    page.sign("bob");
+
+    assert_eq!(
+        page.replying(),
+        Some(Subject::Thread { id: "T_1".to_owned(), author: "yourself".to_owned() })
+    );
+}
+
+#[test]
+fn folding_a_thread_shuts_it_to_one_line_with_its_count() {
+    let mut page = on_the_first_thread();
+    page.run(Action::Fold);
+    let shut = screen(&mut page, 120, 52);
+
+    assert!(shut.contains("\u{eb70} src/syntax.rs"));
+    assert!(shut.contains("2 comments"));
+    assert!(!shut.contains("Should an unknown name be an error instead?"));
 }

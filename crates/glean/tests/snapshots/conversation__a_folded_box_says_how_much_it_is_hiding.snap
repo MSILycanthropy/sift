@@ -6,12 +6,12 @@ expression: "screen(&mut page, 120, 13)"
 
   Highlight with lumis, its themes, and no SQL  #42
     Open   alice wants to merge 2 commits into main from lumis-highlighter
+  ╭──────────────────╮
+  │  Conversation 7 │   Commits 2     Checks 3     Files changed 12   +318 −204 ■■■■■
+ ─╯                  ╰─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    Conversation 7    Commits 2     Checks 3     Files changed 12   +318 −204 ■■■■■
- ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-  ╭─  alice  opened this  3 days ago ──────────────────────────────────── Author ─╮▐ Reviewers
-  │ ▸ 4 lines folded                                                                 │     bob
-  ╰──────────────────────────────────────────────────────────────────────────────────╯     dave
-  │                                                                                        carol
-   a7d8430  feat(sift)!: highlight with lumis                                      
+  ╭──────────────────────────────────────────────────────────────────────────────────╮▐ Reviewers
+  │ alice opened this 3 days ago                                             Owner │     bob
+  ├──────────────────────────────────────────────────────────────────────────────────┤     dave
+  │  4 lines folded                                                                 │     carol
+  ╰──────────────────────────────────────────────────────────────────────────────────╯

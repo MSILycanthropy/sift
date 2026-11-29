@@ -15,7 +15,9 @@ use glean::github::{Client, Page};
 use glean::model::{Counts, Details, Filter, PullRequest, Repository, Standing};
 use glean::page;
 use glean::requests::{Request, Requests};
-use glean::ui::{Asked, Colors, Conversation, Heading, Listing, Reviewing, Tab};
+use glean::ui::{
+    Asked, Colors, Composer, Conversation, Heading, Listing, Reviewing, Subject, Tab, Written,
+};
 use hints::Footer;
 use host::{Event, Session};
 use jiff::Timestamp;
@@ -78,6 +80,13 @@ fn main() -> ExitCode {
 
 const FRAME: Duration = Duration::from_millis(16);
 
+/// Something to say or settle on a pull request, on its way to GitHub.
+enum Write {
+    Comment(String),
+    Reply { thread: String, body: String },
+    Resolve { thread: String, resolved: bool },
+}
+
 /// Everything the loop wakes for.
 enum Message {
     Terminal(Event),
@@ -89,6 +98,7 @@ enum Message {
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Viewed(String, std::result::Result<Vec<PathBuf>, String>),
     Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
+    Wrote { id: String, done: &'static str, refused: Option<String> },
     Tick,
 }
 
@@ -161,6 +171,8 @@ fn list(arguments: Arguments) -> Result<()> {
         reviewing: None,
         comparison: None,
         viewed: None,
+        composer: None,
+        shelved: None,
         diff: Diff { keymap: reviewing, presentation: config.diff.presentation(), theme },
     };
 
@@ -196,6 +208,15 @@ fn handle(
     session: &mut Session,
 ) -> Result<bool> {
     match message {
+        Message::Terminal(Event::Key(key)) if screen.composer.is_some() => {
+            screen.compose(Key::from(key), loader);
+        }
+        Message::Terminal(Event::Paste(text)) => {
+            if let Some(composer) = &mut screen.composer {
+                composer.paste(&text);
+            }
+        }
+        Message::Wrote { id, done, refused } => screen.wrote(&id, done, refused, loader),
         Message::Terminal(Event::Key(key)) if screen.reviewing() => {
             return screen.review(key, session, loader);
         }
@@ -233,7 +254,7 @@ fn handle(
                 _ => {}
             }
         }
-        Message::Terminal(Event::Resize | Event::Paste(_)) => {}
+        Message::Terminal(Event::Resize) => {}
         Message::Listed(request, Ok(page)) => {
             let filter = request.filter;
             loader.requests.listed(filter, page.next.clone());
@@ -399,6 +420,27 @@ impl Loader {
             .expect("the mark thread cannot fail to start");
     }
 
+    fn write(&self, pull_request: PullRequest, write: Write) {
+        let (client, sender) = (self.client.clone(), self.sender.clone());
+        thread::Builder::new()
+            .name("write".to_owned())
+            .spawn(move || {
+                let (done, written) = match &write {
+                    Write::Comment(body) => ("commented", client.comment(&pull_request, body)),
+                    Write::Reply { thread, body } => ("replied", client.reply(thread, body)),
+                    Write::Resolve { thread, resolved: true } => {
+                        ("resolved the thread", client.resolve(thread, true))
+                    }
+                    Write::Resolve { thread, resolved: false } => {
+                        ("opened the thread again", client.resolve(thread, false))
+                    }
+                };
+                let refused = written.err().map(|error| error.to_string());
+                let _ = sender.send(Message::Wrote { id: pull_request.id, done, refused });
+            })
+            .expect("the write thread cannot fail to start");
+    }
+
     fn count(&self) {
         let (client, repository, sender) =
             (self.client.clone(), self.repository.clone(), self.sender.clone());
@@ -463,6 +505,8 @@ struct Screen {
     reviewing: Option<Reviewing>,
     comparison: Option<Comparison>,
     viewed: Option<(String, std::result::Result<Vec<PathBuf>, String>)>,
+    composer: Option<Composer>,
+    shelved: Option<Composer>,
     diff: Diff,
 }
 
@@ -502,6 +546,64 @@ impl Screen {
         }
 
         Ok(())
+    }
+
+    fn pull_request(&self) -> Option<PullRequest> {
+        self.page.as_ref().map(|page| page.conversation.pull_request().clone())
+    }
+
+    fn tell(&mut self, notice: String) {
+        if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
+            reviewing.notify(notice);
+        } else if let Some(page) = &mut self.page {
+            page.notice = Some(notice);
+        }
+    }
+
+    fn write_on(&mut self, subject: Subject) {
+        let shelved = self.shelved.take().filter(|shelved| *shelved.subject() == subject);
+        self.composer = Some(shelved.unwrap_or_else(|| {
+            Composer::new(subject, self.colors, self.diff.theme.syntax.clone())
+        }));
+    }
+
+    fn compose(&mut self, key: Key, loader: &Loader) {
+        let Some(composer) = &mut self.composer else {
+            return;
+        };
+        let body = match composer.key(key) {
+            Written::Nothing => return,
+            Written::Cancelled => {
+                self.shelved = self.composer.take();
+                return;
+            }
+            Written::Sent(body) => body,
+        };
+        let write = match composer.subject() {
+            Subject::PullRequest => Write::Comment(body),
+            Subject::Thread { id, .. } => Write::Reply { thread: id.clone(), body },
+        };
+        if let Some(pull_request) = self.pull_request() {
+            loader.write(pull_request, write);
+        }
+    }
+
+    fn wrote(&mut self, id: &str, done: &'static str, refused: Option<String>, loader: &Loader) {
+        let Some(pull_request) = self.pull_request().filter(|shown| shown.id == id) else {
+            return;
+        };
+        if let Some(reason) = refused {
+            if let Some(composer) = &mut self.composer {
+                composer.refuse();
+            }
+            self.tell(reason);
+            return;
+        }
+        if self.composer.as_ref().is_some_and(Composer::is_sending) {
+            self.composer = None;
+        }
+        self.tell(done.to_owned());
+        loader.detail(&pull_request);
     }
 
     fn reviewing(&self) -> bool {
@@ -616,7 +718,8 @@ impl Screen {
                 Outcome::Closed | Outcome::Nothing => (None, None),
             }
         } else {
-            match self.paging.press(&mut page.pending, Key::from(key), &[]) {
+            let holding = page.conversation.holding();
+            match self.paging.press(&mut page.pending, Key::from(key), &holding) {
                 Pressed::Command { command, count } => (Some(command), count),
                 Pressed::Pending | Pressed::Nothing => (None, None),
             }
@@ -629,7 +732,8 @@ impl Screen {
                 self.reviewing = None;
             }
             Some(page::Action::Palette) => {
-                page.palette.open("command", page::commands(&self.paging));
+                let holding = page.conversation.holding();
+                page.palette.open("command", page::commands(&self.paging, &holding));
             }
             Some(page::Action::Browse) => {
                 let opened = open::that_detached(&page.conversation.pull_request().url);
@@ -646,6 +750,19 @@ impl Screen {
                 page.notice = Some("reloading…".to_owned());
             }
             Some(page::Action::Files) => self.files(loader),
+            Some(page::Action::Comment) => self.write_on(Subject::PullRequest),
+            Some(page::Action::Reply) => {
+                if let Some(subject) = page.conversation.replying() {
+                    self.write_on(subject);
+                }
+            }
+            Some(page::Action::Resolve) => {
+                if let Some(thread) = page.conversation.thread() {
+                    let write =
+                        Write::Resolve { thread: thread.id.clone(), resolved: !thread.resolved };
+                    loader.write(page.conversation.pull_request().clone(), write);
+                }
+            }
             Some(moving @ (page::Action::Next | page::Action::Previous)) => {
                 for _ in 0..count.unwrap_or(1) {
                     page.conversation.run(moving);
@@ -702,8 +819,8 @@ impl Screen {
                         repository: self.repository.clone(),
                         pull_request,
                         viewer: self.viewer.clone(),
-                        commits: 0,
-                        checks: 0,
+                        commits: None,
+                        checks: None,
                         colors: self.colors,
                     },
                 };
@@ -771,6 +888,12 @@ impl Screen {
             Asked::Mark { path, viewed } => {
                 loader.mark(reviewing.pull_request().clone(), path, viewed);
             }
+            Asked::Reply { thread, author } => {
+                self.write_on(Subject::Thread { id: thread, author });
+            }
+            Asked::Resolve { thread, resolved } => {
+                loader.write(reviewing.pull_request().clone(), Write::Resolve { thread, resolved });
+            }
             Asked::Peek { path, line } => {
                 let read = match (&self.checkout, &self.comparison) {
                     (Ok(checkout), Some(comparison)) => {
@@ -813,6 +936,15 @@ impl Screen {
     }
 
     fn draw(&mut self, frame: &mut Frame) {
+        self.shown(frame);
+        if let Some(composer) = &mut self.composer {
+            let [above, _] =
+                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+            frame.render_widget(composer, above);
+        }
+    }
+
+    fn shown(&mut self, frame: &mut Frame) {
         if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
             frame.render_widget(reviewing, frame.area());
             return;
@@ -825,7 +957,12 @@ impl Screen {
                 status: Line::raw(page.conversation.status()),
                 notice: page.notice.clone(),
                 styles: self.tints.footer(),
-                ..Footer::picking(&self.paging, &page.pending, &[], &page::HINTED)
+                ..Footer::picking(
+                    &self.paging,
+                    &page.pending,
+                    &page.conversation.holding(),
+                    &page::HINTED,
+                )
             };
             frame.render_widget(&mut page.conversation, above);
             frame.render_widget(&page.palette.hinting(footer), bottom);

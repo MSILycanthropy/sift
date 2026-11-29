@@ -1,0 +1,5 @@
+mutation Commenting($pullRequest: ID!, $body: String!) {
+  addComment(input: { subjectId: $pullRequest, body: $body }) {
+    clientMutationId
+  }
+}

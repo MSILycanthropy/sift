@@ -4,6 +4,7 @@ mod client;
 mod commits;
 mod counts;
 mod details;
+mod discussing;
 mod marking;
 mod pull_requests;
 mod standings;

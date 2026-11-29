@@ -22,6 +22,7 @@ use crate::ui::{Heading, Reading, Tab};
 const COMMANDS: &str = "command";
 const LINES: &str = "line";
 const FILES: &str = "file";
+const YOURSELF: &str = "yourself";
 
 /// What a key asks of the program beyond the diff itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -36,6 +37,14 @@ pub enum Asked {
     Mark {
         path: PathBuf,
         viewed: bool,
+    },
+    Reply {
+        thread: String,
+        author: String,
+    },
+    Resolve {
+        thread: String,
+        resolved: bool,
     },
     Peek {
         path: PathBuf,
@@ -52,6 +61,7 @@ pub struct Reviewing {
     review: Review,
     files: Vec<PathBuf>,
     outdated: Vec<PathBuf>,
+    threads: Vec<Thread>,
     marking: usize,
     palette: Picker<Target>,
     picking: &'static str,
@@ -77,6 +87,7 @@ impl Reviewing {
             review: Review::new(changes.changes, presentation, theme)?,
             files: changes.files,
             outdated: Vec::new(),
+            threads: Vec::new(),
             marking: 0,
             palette: Picker::new(tints.picker()),
             picking: COMMANDS,
@@ -102,6 +113,7 @@ impl Reviewing {
             .filter(|thread| matches!(thread.placement, Placement::Outdated { .. }))
             .map(|thread| thread.path.clone())
             .collect();
+        self.threads = threads.to_vec();
 
         self.review.annotate(reading.annotations(threads))
     }
@@ -151,7 +163,7 @@ impl Reviewing {
             };
         }
 
-        let holding = self.review.holding();
+        let holding = self.holding();
         match self.keymap.press(&mut self.pending, key, &holding) {
             Pressed::Command { command, count } => self.act(command, count),
             Pressed::Pending | Pressed::Nothing => Ok(Asked::Nothing),
@@ -174,7 +186,7 @@ impl Reviewing {
     }
 
     fn act(&mut self, action: Action, count: Option<usize>) -> Result<Asked> {
-        let holding = self.review.holding();
+        let holding = self.holding();
         match action {
             Action::Diff(command) => {
                 let request = self.review.repeated(command, count)?;
@@ -184,12 +196,47 @@ impl Reviewing {
             Action::GoToLine => self.pick(LINES, diff::commands(&self.keymap, &holding)),
             Action::FindFile => self.pick(FILES, diff::files(self.review.paths(), &self.files)),
             Action::Conversation => return Ok(Asked::Conversation),
+            Action::Reply | Action::Resolve => return Ok(self.thread(action)),
             Action::Back => return Ok(Asked::Back),
             Action::Browse => return Ok(Asked::Browse),
             Action::Quit => return Ok(Asked::Quit),
         }
 
         Ok(Asked::Nothing)
+    }
+
+    fn holding(&self) -> Vec<&'static str> {
+        let mut holding = self.review.holding();
+        if self.under().is_some() {
+            holding.push(diff::THREAD);
+        }
+
+        holding
+    }
+
+    fn under(&self) -> Option<&Thread> {
+        let under = self.review.annotation()?;
+
+        self.threads.iter().find(|thread| thread.id == under.id)
+    }
+
+    fn thread(&mut self, action: Action) -> Asked {
+        let Some(thread) = self.under() else {
+            self.notice = Some("the cursor is not on a thread".to_owned());
+            return Asked::Nothing;
+        };
+        if action == Action::Resolve {
+            return Asked::Resolve { thread: thread.id.clone(), resolved: !thread.resolved };
+        }
+        let author = match thread.comments.first() {
+            Some(first) if Some(&first.author) == self.heading.viewer.as_ref() => {
+                YOURSELF.to_owned()
+            }
+            Some(first) => first.author.clone(),
+            None => String::new(),
+        };
+
+        Asked::Reply { thread: thread.id.clone(), author }
     }
 
     fn pick(&mut self, title: &'static str, entries: Vec<picker::Entry<Target>>) {
@@ -226,7 +273,7 @@ impl Reviewing {
     }
 
     fn footer(&self) -> Footer {
-        let holding = self.review.holding();
+        let holding = self.holding();
         let path = self.review.path();
         let status = match self
             .outdated

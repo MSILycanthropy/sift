@@ -2,17 +2,20 @@
 
 mod age;
 mod colors;
+mod composer;
 mod conversation;
 mod discussion;
 mod heading;
 mod icon;
 mod listing;
 mod markdown;
+mod marks;
 mod pill;
 mod reviewing;
 
 pub use age::ago;
 pub use colors::Colors;
+pub use composer::{Composer, Subject, Written};
 pub use conversation::Conversation;
 pub use discussion::{Discussion, Reading};
 pub use heading::{Heading, Tab};

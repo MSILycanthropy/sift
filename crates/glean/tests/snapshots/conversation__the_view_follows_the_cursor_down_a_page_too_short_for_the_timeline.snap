@@ -6,11 +6,11 @@ expression: "screen(&mut page, 120, 20)"
 
   Highlight with lumis, its themes, and no SQL  #42
     Open   alice wants to merge 2 commits into main from lumis-highlighter
+  ╭──────────────────╮
+  │  Conversation 7 │   Commits 2     Checks 3     Files changed 12   +318 −204 ■■■■■
+ ─╯                  ╰─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    Conversation 7    Commits 2     Checks 3     Files changed 12   +318 −204 ■■■■■
- ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-  ╭─  carol  commented  3 hours ago ────────────────────────────────────────────────╮  Reviewers
+  ├──────────────────────────────────────────────────────────────────────────────────┤  Reviewers
   │ Looks good from here.                                                            │     bob
   ╰──────────────────────────────────────────────────────────────────────────────────╯     dave
   │                                                                                        carol
@@ -19,6 +19,6 @@ expression: "screen(&mut page, 120, 20)"
   ╭─  Merge ────────────────────────────────────────────────────────────────────────╮     alice
   │  Changes requested                                                              │
   │  Some checks haven't completed yet   1 in progress, 2 successful                │  Labels
-  │  No conflicts with the base branch                                              │▐   syntax
+  │  No conflicts with the base branch                                              │    syntax
   ╰──────────────────────────────────────────────────────────────────────────────────╯▐   breaking
                                                                                       ▐

@@ -30,6 +30,11 @@ fn the_pages_keys_walk_the_timeline_and_lead_on_to_the_files() {
 }
 
 #[test]
+fn c_asks_to_comment_on_the_pull_request() {
+    assert_eq!(pressed("c"), command(Action::Comment));
+}
+
+#[test]
 fn q_and_escape_go_back_to_the_list() {
     assert_eq!(pressed("q"), command(Action::Back));
     assert_eq!(pressed("Esc"), command(Action::Back));
@@ -48,8 +53,24 @@ fn every_hinted_command_exists() {
 fn the_palette_offers_every_command_but_itself() {
     let keymap = page::keymap().expect("the page's keys do not clash");
     let labels: Vec<String> =
-        page::commands(&keymap).into_iter().map(|entry| entry.label).collect();
+        page::commands(&keymap, &[]).into_iter().map(|entry| entry.label).collect();
 
     assert!(labels.contains(&"Files changed".to_owned()));
     assert!(!labels.contains(&"Command palette".to_owned()));
+    assert!(!labels.contains(&"Reply to the thread".to_owned()));
+}
+
+#[test]
+fn on_a_thread_r_replies_and_shift_r_resolves_and_elsewhere_r_reloads() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    let press = |keys: &str, holding: &[&str]| {
+        let key = keys.parse().expect("the test spells its keys right");
+        keymap.press(&mut Pending::default(), key, holding)
+    };
+
+    assert_eq!(press("r", &[page::THREAD]), command(Action::Reply));
+    assert_eq!(press("R", &[page::THREAD]), command(Action::Resolve));
+    assert_eq!(press("r", &[]), command(Action::Reload));
+    assert_eq!(press("R", &[]), Pressed::Nothing);
+    assert_eq!(press("F5", &[page::THREAD]), command(Action::Reload));
 }

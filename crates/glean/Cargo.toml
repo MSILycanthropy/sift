@@ -10,6 +10,7 @@ description = "A terminal client for GitHub pull requests, built on sift."
 clap.workspace = true
 comrak = { version = "1.2.0", default-features = false, features = ["shortcodes"] }
 config = { path = "../config" }
+editor = { path = "../editor" }
 gix = { workspace = true, features = ["sha1", "blocking-http-transport-reqwest-rust-tls"] }
 hints = { path = "../hints" }
 host = { path = "../host" }

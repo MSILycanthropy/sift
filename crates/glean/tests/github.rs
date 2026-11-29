@@ -485,3 +485,48 @@ fn a_mark_github_refuses_fails_with_githubs_reason() {
 
     assert_eq!(error.to_string(), "GitHub: Filepath must be part of pull request");
 }
+
+fn written(write: impl FnOnce(&Client, &PullRequest) -> Result<()>) -> serde_json::Value {
+    let (client, server) = answering(200, r#"{"data":{"written":{"clientMutationId":null}}}"#);
+    let pull_request = listed(Filter::Open).remove(0);
+    write(&client, &pull_request).expect("it is written");
+
+    server.join().expect("the server answers").remove(0).body["variables"].clone()
+}
+
+#[test]
+fn a_comment_names_the_pull_request_and_carries_what_was_said() {
+    let pull_request = listed(Filter::Open).remove(0);
+    let asked = written(|client, pull_request| client.comment(pull_request, "Looks **good**."));
+
+    assert_eq!(asked["pullRequest"], pull_request.id.as_str());
+    assert_eq!(asked["body"], "Looks **good**.");
+}
+
+#[test]
+fn a_reply_names_the_thread_it_answers() {
+    let asked = written(|client, _| client.reply("PRRT_1", "Done."));
+
+    assert_eq!((&asked["thread"], &asked["body"]), (&"PRRT_1".into(), &"Done.".into()));
+}
+
+#[test]
+fn resolving_a_thread_names_it_and_which_way() {
+    let resolved = written(|client, _| client.resolve("PRRT_1", true));
+    let reopened = written(|client, _| client.resolve("PRRT_1", false));
+
+    assert_eq!((&resolved["thread"], &resolved["resolved"]), (&"PRRT_1".into(), &true.into()));
+    assert_eq!(reopened["resolved"], false);
+}
+
+#[test]
+fn a_reply_github_refuses_fails_with_githubs_reason() {
+    let refused = r#"{"data":{"addPullRequestReviewThreadReply":null},"errors":[{"type":"NOT_FOUND","path":["addPullRequestReviewThreadReply"],"message":"Could not resolve to a node with the global id of 'PRRT_0'"}]}"#;
+    let (client, _server) = answering(200, refused);
+    let error = client.reply("PRRT_0", "Done.").expect_err("it is refused");
+
+    assert_eq!(
+        error.to_string(),
+        "GitHub: Could not resolve to a node with the global id of 'PRRT_0'"
+    );
+}

@@ -6,9 +6,9 @@ expression: "screen(&mut page(), 100, 14)"
 
   Highlight with lumis, its themes, and no SQL  #42
     Open   alice wants to merge into main from lumis-highlighter
-
-    Conversation 7    Commits 0     Checks 0     Files changed 12   +318 −204 ■■■■■
- ──────────────────────────────────────────────────────────────────────────────────────────────────
+  ╭──────────────────╮
+  │  Conversation 7 │   Commits ■     Checks ■     Files changed 12   +318 −204 ■■■■■
+ ─╯                  ╰─────────────────────────────────────────────────────────────────────────────
 
   ╭─ ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ ───────────────────────────────────╮
   │ ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅   │

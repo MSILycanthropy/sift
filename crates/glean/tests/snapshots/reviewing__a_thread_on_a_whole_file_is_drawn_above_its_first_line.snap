@@ -6,9 +6,9 @@ expression: "screen(&mut reviewing, 100, 22)"
 
   Change the total  #41
     Open   alice wants to merge 3 commits into  from
-
-     Conversation 0     Commits 3     Checks 4    Files changed 
- ──────────────────────────────────────────────────────────────────────────────────────────────────
+                                                   ╭───────────────────╮
+     Conversation 0     Commits 3     Checks 4  │  Files changed ■ │
+ ──────────────────────────────────────────────────╯                   ╰───────────────────────────
  CHANGES                           M src/other.rs  +1 −1                                        1/2
   src                           │  ▾ bob · 2 comments
     other.rs              +1 −1 │  ▎ bob  3 hours ago
@@ -23,4 +23,4 @@ expression: "screen(&mut reviewing, 100, 22)"
                                  │2                               │2
                                  │
                                  │
- 2 files · 1 hunks · annotation 1/1 · side by side       n hunk  ]f file  x viewed  f files  q back
+ 2 files · 1 hunks · annotation 1/1 · side by side      r reply  R resolve  n hunk  ]f file  q back

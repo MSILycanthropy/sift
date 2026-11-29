@@ -8,7 +8,7 @@ use sift::diff::Side;
 use crate::github::{Client, Error, Result, moment, printable};
 use crate::model::{
     Activity, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, MergeMethod,
-    Placement, Repository, Review, ReviewState, Reviewer, Thread,
+    Placement, Repository, Review, ReviewState, Reviewer, Role, Thread,
 };
 
 const QUERY: &str = include_str!("details.graphql");
@@ -50,6 +50,8 @@ struct Login {
 #[serde(rename_all = "camelCase")]
 struct Found {
     body: String,
+    #[serde(default)]
+    author_association: String,
     assignees: Nodes<Login>,
     participants: Nodes<Login>,
     latest_opinionated_reviews: Nodes<Opinion>,
@@ -129,6 +131,8 @@ struct Said {
     body: String,
     created_at: String,
     last_edited_at: Option<String>,
+    #[serde(default)]
+    author_association: String,
     #[serde(default)]
     state: Option<String>,
     #[serde(default)]
@@ -248,6 +252,7 @@ impl Found {
             });
 
         Ok(Details {
+            role: role(&self.author_association),
             body: printable_text(self.body),
             timeline: self
                 .timeline_items
@@ -349,6 +354,7 @@ impl Said {
         Ok(Comment {
             id: self.id,
             author: who(self.author),
+            role: role(&self.author_association),
             body: printable_text(self.body),
             created: moment(&self.created_at)?,
             edited: self.last_edited_at.is_some(),
@@ -441,6 +447,16 @@ fn review_state(state: &str) -> ReviewState {
         "DISMISSED" => ReviewState::Dismissed,
         "PENDING" => ReviewState::Pending,
         _ => ReviewState::Commented,
+    }
+}
+
+fn role(association: &str) -> Role {
+    match association {
+        "OWNER" => Role::Owner,
+        "MEMBER" => Role::Member,
+        "COLLABORATOR" => Role::Collaborator,
+        "CONTRIBUTOR" => Role::Contributor,
+        _ => Role::None,
     }
 }
 

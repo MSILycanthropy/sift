@@ -29,8 +29,8 @@ pub struct Heading {
     pub repository: Repository,
     pub pull_request: PullRequest,
     pub viewer: Option<String>,
-    pub commits: usize,
-    pub checks: usize,
+    pub commits: Option<usize>,
+    pub checks: Option<usize>,
     pub colors: Colors,
 }
 
@@ -80,8 +80,10 @@ impl Heading {
 
     fn tabs(&self, showing: Tab) -> tabs::Tabs {
         let standing = self.pull_request.standing.as_ref();
-        let files =
-            standing.map_or_else(String::new, |standing| standing.changed_files.to_string());
+        let counted = |count: Option<usize>| {
+            count.map_or_else(|| icon::COUNTING.to_owned(), |count| count.to_string())
+        };
+        let files = counted(standing.map(|standing| standing.changed_files));
         let tab = |glyph: &'static str, name: &str, count: String| {
             tabs::Tab::new(name).icon(glyph).count(count)
         };
@@ -89,24 +91,25 @@ impl Heading {
         tabs::Tabs {
             tabs: vec![
                 tab(icon::CONVERSATION, "Conversation", self.pull_request.comments.to_string()),
-                tab(icon::COMMIT, "Commits", self.commits.to_string()).inert(),
-                tab(icon::CHECKS, "Checks", self.checks.to_string()).inert(),
+                tab(icon::COMMIT, "Commits", counted(self.commits)).inert(),
+                tab(icon::CHECKS, "Checks", counted(self.checks)).inert(),
                 tab(icon::CHANGES_REQUESTED, "Files changed", files),
             ],
             chosen: match showing {
                 Tab::Conversation => 0,
                 Tab::Files => 3,
             },
+            inset: MARGIN - 1,
             styles: self.colors.tabs(),
         }
     }
 
     fn row(area: Rect) -> Rect {
         Rect {
-            x: area.x + MARGIN,
-            y: area.y + TABS,
-            width: area.width.saturating_sub(2 * MARGIN),
-            height: u16::from(area.height > TABS),
+            x: area.x + 1,
+            y: area.y + TABS - 1,
+            width: area.width.saturating_sub(2),
+            height: area.height.saturating_sub(TABS - 1).min(tabs::Tabs::TALL),
         }
     }
 
@@ -136,15 +139,6 @@ impl Heading {
         ])
     }
 
-    fn rule(&self, y: u16, area: Rect, buffer: &mut Buffer) {
-        if y >= area.bottom() {
-            return;
-        }
-        for column in area.x + 1..area.right().saturating_sub(1) {
-            buffer[(column, y)].set_symbol("─").set_style(Self::ink(self.colors.tints.gutter));
-        }
-    }
-
     fn ground(&self, area: Rect, buffer: &mut Buffer) {
         let base = Style::new()
             .bg(Color::from(self.colors.tints.background))
@@ -169,7 +163,7 @@ impl Heading {
             (_, true) => "want to merge",
             (_, false) => "wants to merge",
         };
-        let merging = match self.commits {
+        let merging = match self.commits.unwrap_or(0) {
             0 => format!(" {doing} into "),
             1 => format!(" {doing} 1 commit into "),
             commits => format!(" {doing} {commits} commits into "),
@@ -194,10 +188,17 @@ impl Heading {
         let row = Self::row(area);
         let tabs = self.tabs(showing);
         tabs.render(row, buffer);
-        let after = tabs.width() + 1;
-        if row.height > 0 && after < row.width {
-            buffer.set_line(row.x + after, row.y, &self.changed(), row.width - after);
+        let faint =
+            self.colors.tints.background.blend(self.colors.tints.foreground, icon::COUNTING_FAINT);
+        let tabbed = row.x.saturating_add(tabs.inset + tabs.width()).min(row.right());
+        for x in row.x..tabbed {
+            if row.height > 1 && icon::COUNTING.starts_with(buffer[(x, row.y + 1)].symbol()) {
+                buffer[(x, row.y + 1)].set_style(Self::ink(faint));
+            }
         }
-        self.rule(area.y + TABS + 1, area, buffer);
+        let after = tabs.inset + tabs.width() + 1;
+        if row.height > 1 && after < row.width {
+            buffer.set_line(row.x + after, row.y + 1, &self.changed(), row.width - after);
+        }
     }
 }

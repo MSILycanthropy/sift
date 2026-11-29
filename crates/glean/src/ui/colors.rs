@@ -47,12 +47,12 @@ impl Colors {
 
         tabs::Styles {
             chosen: Style::new()
-                .bg(accent)
-                .fg(Color::from(self.tints.background))
+                .fg(Color::from(self.tints.foreground))
                 .add_modifier(Modifier::BOLD),
-            cap: Style::new().fg(accent),
+            edge: Style::new().fg(accent),
             idle: Style::new().fg(Color::from(self.tints.muted)),
             count: Style::new().fg(Color::from(self.tints.gutter)),
+            rule: Style::new().fg(Color::from(self.tints.gutter)),
         }
     }
 }

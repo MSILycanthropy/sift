@@ -1,0 +1,8 @@
+mutation Resolving($thread: ID!, $resolved: Boolean!) {
+  resolveReviewThread(input: { threadId: $thread }) @include(if: $resolved) {
+    clientMutationId
+  }
+  unresolveReviewThread(input: { threadId: $thread }) @skip(if: $resolved) {
+    clientMutationId
+  }
+}

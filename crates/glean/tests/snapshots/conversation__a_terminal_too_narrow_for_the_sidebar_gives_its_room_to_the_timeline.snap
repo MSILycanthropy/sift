@@ -6,29 +6,29 @@ expression: "screen(&mut loaded(), 80, 30)"
 
   Highlight with lumis, its themes, and no SQL  #42
     Open   alice wants to merge 2 commits into main from lumis-highlighter
+  ╭──────────────────╮
+  │  Conversation 7 │   Commits 2     Checks 3     Files changed 12   +318
+ ─╯                  ╰─────────────────────────────────────────────────────────
 
-    Conversation 7    Commits 2     Checks 3     Files changed 12   +318
- ──────────────────────────────────────────────────────────────────────────────
-
-  ╭─  alice  opened this  3 days ago ──────────────────────────── Author ─╮▐
+  ╭──────────────────────────────────────────────────────────────────────────╮▐
+  │ alice opened this 3 days ago                                     Owner │▐
+  ├──────────────────────────────────────────────────────────────────────────┤▐
   │ Moves highlighting off inkjet and onto lumis. Themes come from lumis     │▐
   │ too, so syntax-theme names one of its built-ins.                         │▐
   │                                                                          │▐
   │ SQL goes: its grammar alone was a third of the binary.                   │▐
-  ╰──────────────────────────────────────────────────────────────────────────╯▐
-  │                                                                           ▐
-   a7d8430  feat(sift)!: highlight with lumis                               ▐
-  │                                                                           ▐
-   alice requested a review from bob  ·  2 days ago                          ▐
-  │                                                                           ▐
-  ╭─  bob  Changes requested  2 days ago ─────────────────────────────────╮▐
-  │ Mostly there. One question on the fallback.                              │▐
-  ├─ src/syntax.rs:41 ────────────────────────────────────────── 2 comments ─┤
-  │  +    let theme = themes::get(name).unwrap_or(DEFAULT);                  │
-  │                                                                          │
-  │  bob  2 days ago                                                         │
-  │  Should an unknown name be an error instead?                             │
-  │                                                                          │
-  │  alice  5 hours ago                                                      │
-  │  It is now: config refuses it.                                           │
-  ├─ src/theme.rs:12 ────────────────────── outdated  resolved  ▸ 1 comment ─┤
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  │
+   feat(sift)!: highlight with lumis                                a7d8430
+  │
+   alice requested a review from bob  ·  2 days ago
+  │
+   bob Changes requested 2 days ago
+  │ ╭──────────────────────────────────────────────────────────────────────╮
+  │ │ Mostly there. One question on the fallback.                          │
+  │ ╰──────────────────────────────────────────────────────────────────────╯
+  │ ╭──────────────────────────────────────────────────────────────────────╮
+  │ │  src/syntax.rs                                                      │
+  │ │ 38  +     let theme = themes::get(name).unwrap_or(DEFAULT);          │
+  │ ├──────────────────────────────────────────────────────────────────────┤
+  │ │ bob 2 days ago                                                       │

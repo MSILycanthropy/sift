@@ -6,6 +6,7 @@
       "rebaseMergeAllowed": true,
       "pullRequest": {
         "body": "Moves highlighting off inkjet and onto lumis.\r\n\r\nSQL goes: its grammar alone was a third of the binary.",
+        "authorAssociation": "OWNER",
         "assignees": { "nodes": [{ "login": "octocat" }] },
         "participants": { "nodes": [{ "login": "octocat" }, { "login": "hubot" }] },
         "latestOpinionatedReviews": {
@@ -59,6 +60,7 @@
                     "id": "PRRC_1",
                     "author": { "login": "hubot" },
                     "body": "Should an unknown name be an error instead?",
+                    "authorAssociation": "MEMBER",
                     "createdAt": "2026-11-25T10:00:00Z",
                     "lastEditedAt": null,
                     "state": "SUBMITTED",
@@ -152,6 +154,7 @@
               "id": "IC_1",
               "author": { "login": "monalisa" },
               "body": "Looks good from here.",
+              "authorAssociation": "CONTRIBUTOR",
               "createdAt": "2026-11-24T12:00:00Z",
               "lastEditedAt": null
             },

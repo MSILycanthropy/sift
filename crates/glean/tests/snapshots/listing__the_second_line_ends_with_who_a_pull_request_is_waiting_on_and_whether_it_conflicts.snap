@@ -3,9 +3,9 @@ source: crates/glean/tests/listing.rs
 expression: "screen(&mut listing, 100, 17)"
 ---
    MSILycanthropy/sift                                                             4 pull requests
-
-  Open   Mine    Review requested    Drafts    Closed
- ──────────────────────────────────────────────────────────────────────────────────────────────────
+  ╭────────╮
+  │ Open ■ │  Mine ■    Review requested ■    Drafts ■    Closed ■
+ ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
     Waiting on the reader                            review required         +10 −2 ■■■■■
      #1 opened 2 days ago by alice   branch-1 → main  ·  waiting on you

@@ -3,7 +3,7 @@
 use hue::Rgb;
 use jiff::Timestamp;
 
-use crate::model::{Activity, Check, CheckState, Reviewer, Thread};
+use crate::model::{Activity, Check, CheckState, Reviewer, Role, Thread};
 
 /// Where a pull request stands. A draft is open but not yet asking for review.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -133,6 +133,7 @@ pub struct Standing {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Details {
     pub body: String,
+    pub role: Role,
     pub timeline: Vec<Activity>,
     pub threads: Vec<Thread>,
     pub reviewers: Vec<Reviewer>,

@@ -3,9 +3,9 @@ source: crates/glean/tests/listing.rs
 expression: "screen(&mut labelled(&MANY), 100, 11)"
 ---
    MSILycanthropy/sift                                                             2 pull requests
-
-  Open   Mine    Review requested    Drafts    Closed
- ──────────────────────────────────────────────────────────────────────────────────────────────────
+  ╭────────╮
+  │ Open ■ │  Mine ■    Review requested ■    Drafts ■    Closed ■
+ ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Plenty of labels  ● ● ● ● ● +2
  ▌   #7 opened yesterday by alice   branch-7 → main                   Type: Breaking Change +6

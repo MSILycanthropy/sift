@@ -9,10 +9,23 @@ use sift::diff::Side;
 
 use crate::model::CheckState;
 
+/// What someone is to the repository they are writing on, as the forge
+/// labels them beside what they say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Role {
+    #[default]
+    None,
+    Owner,
+    Member,
+    Collaborator,
+    Contributor,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Comment {
     pub id: String,
     pub author: String,
+    pub role: Role,
     pub body: String,
     pub created: Timestamp,
     pub edited: bool,

@@ -1,0 +1,161 @@
+//! The box a comment is written in: what it answers, the Markdown typed so far, and sending it.
+
+use editor::Editor;
+use keys::Key;
+use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::layout::{Alignment, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Widget};
+use sift::syntax::Syntax;
+
+use crate::ui::{Colors, Markdown};
+
+const SHORTEST: u16 = 5;
+
+/// What a comment is written on: the pull request itself, or a thread on
+/// its diff, opened by someone.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Subject {
+    PullRequest,
+    Thread { id: String, author: String },
+}
+
+/// What a key in the box amounted to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Written {
+    #[default]
+    Nothing,
+    Cancelled,
+    Sent(String),
+}
+
+/// A comment being written. Once sent it takes no more keys until the forge
+/// refuses it, so what was typed is never lost to a failure.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Composer {
+    subject: Subject,
+    editor: Editor,
+    sending: bool,
+    colors: Colors,
+    syntax: Syntax,
+}
+
+impl Composer {
+    pub fn new(subject: Subject, colors: Colors, syntax: Syntax) -> Self {
+        let base = Style::new()
+            .fg(Color::from(colors.tints.foreground))
+            .bg(Color::from(colors.tints.background));
+        let styles = editor::Styles {
+            base,
+            cursor: base.add_modifier(Modifier::REVERSED),
+            selection: base.bg(Color::from(colors.tints.gutter)),
+        };
+
+        Self { subject, editor: Editor::new(styles), sending: false, colors, syntax }
+    }
+
+    pub const fn subject(&self) -> &Subject {
+        &self.subject
+    }
+
+    pub fn text(&self) -> String {
+        self.editor.text()
+    }
+
+    pub const fn is_sending(&self) -> bool {
+        self.sending
+    }
+
+    pub const fn refuse(&mut self) {
+        self.sending = false;
+    }
+
+    pub fn key(&mut self, key: Key) -> Written {
+        if self.sending {
+            return Written::Nothing;
+        }
+        let control = key.modifiers() == KeyModifiers::CONTROL;
+        match key.code() {
+            KeyCode::Esc => return Written::Cancelled,
+            KeyCode::Char('c') if control => return Written::Cancelled,
+            KeyCode::Char('s') if control => {
+                let text = self.editor.text();
+                if text.trim().is_empty() {
+                    return Written::Nothing;
+                }
+                self.sending = true;
+                return Written::Sent(text.trim().to_owned());
+            }
+            _ => {}
+        }
+        if self.editor.key(key) {
+            self.colour();
+        }
+
+        Written::Nothing
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if !self.sending && self.editor.insert(text) {
+            self.colour();
+        }
+    }
+
+    fn colour(&mut self) {
+        let markdown = Markdown { colors: self.colors, syntax: &self.syntax };
+        let marks = markdown.marks(self.editor.lines());
+        self.editor.mark(marks);
+    }
+
+    fn title(&self) -> String {
+        match &self.subject {
+            Subject::PullRequest => " Comment on this pull request ".to_owned(),
+            Subject::Thread { author, .. } => format!(" Reply to {author} "),
+        }
+    }
+
+    fn keys(&self) -> Line<'static> {
+        let muted = Style::new().fg(Color::from(self.colors.tints.muted));
+        if self.sending {
+            return Line::from(Span::styled(" sending… ", muted));
+        }
+        let key = Style::new().fg(Color::from(self.colors.tints.attention));
+
+        Line::from(vec![
+            Span::styled(" C-s", key),
+            Span::styled(" send · ", muted),
+            Span::styled("Esc", key),
+            Span::styled(" cancel ", muted),
+        ])
+    }
+}
+
+impl Widget for &mut Composer {
+    fn render(self, area: Rect, buffer: &mut Buffer) {
+        let inner_width = area.width.saturating_sub(4);
+        let wanted = self.editor.rows(inner_width).saturating_add(2);
+        let tallest = (area.height / 2).max(SHORTEST);
+        let height = wanted.clamp(SHORTEST, tallest).min(area.height);
+        let boxed = Rect { y: area.bottom() - height, height, ..area };
+        if boxed.width < 8 || boxed.height < 3 {
+            return;
+        }
+        let base = Style::new()
+            .fg(Color::from(self.colors.tints.foreground))
+            .bg(Color::from(self.colors.tints.background));
+        let edge = base.fg(Color::from(self.colors.accent));
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(edge)
+            .style(base)
+            .title(Span::styled(self.title(), edge.add_modifier(Modifier::BOLD)))
+            .title_bottom(self.keys().alignment(Alignment::Right));
+        let inner = block.inner(boxed);
+        Clear.render(boxed, buffer);
+        block.render(boxed, buffer);
+        self.editor
+            .render(Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner }, buffer);
+    }
+}

@@ -22,6 +22,12 @@ pub const REVIEW_REQUIRED: &str = "\u{f441}";
 pub const NOTHING: &str = "\u{f48d}";
 pub const TROUBLE: &str = "\u{f421}";
 
+pub const COUNTING: &str = "■";
+pub const COUNTING_FAINT: u8 = 0x24;
+
+pub const SHUT: &str = "\u{eb70}";
+pub const OPEN_BELOW: &str = "\u{eb6e}";
+
 pub const CAP_LEFT: &str = "\u{e0b6}";
 pub const CAP_RIGHT: &str = "\u{e0b4}";
 pub const LABEL: &str = "●";
