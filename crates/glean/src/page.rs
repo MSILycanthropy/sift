@@ -30,6 +30,8 @@ pub enum Action {
     Browse,
     Reload,
     Palette,
+    Settings,
+    Keys,
     Back,
     Quit,
 }
@@ -64,6 +66,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "palette" => A::Palette, "Command palette", [":", "C-t"];
             "reload" => A::Reload, "Reload from GitHub", ["r", "F5"], hint: "reload";
             "open-in-browser" => A::Browse, "Open in the browser", ["o", "gx"], hint: "browser";
+            "settings" => A::Settings, "Settings and keys", ["C-,"];
+            "keys" => A::Keys, "Keys", [];
             "back" => A::Back, "Back to the list", ["q", "Esc"], hint: "back", pinned: true;
             "quit" => A::Quit, "Quit", ["ZZ", "C-c"];
         }

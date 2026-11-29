@@ -26,12 +26,13 @@ use glean::ui::{
 use hints::Footer;
 use host::{Event, Session};
 use jiff::Timestamp;
-use keys::{Key, Keymap, Pending, Pressed};
+use keys::{Key, Keymap, Pending, Pressed, Rebindings};
 use picker::{Entry, Outcome, Picker};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::text::Line;
+use settings::{Change, Tab as Pane, Values};
 use sift::diff::Side;
 use sift::git::Comparison;
 use sift::syntax::Syntax;
@@ -142,12 +143,10 @@ impl From<Event> for Message {
 }
 
 fn list(arguments: Arguments) -> Result<()> {
-    let config = config(&arguments)?;
-    let base = frame::keymap()?;
-    let keymap = frame::rebound(&base, &config.keys)?;
-    let reviewing = diff::keymap()?.rebound(&config.keys)?;
-    let paging = page::keymap()?.rebound(&config.keys)?;
-    config.keys.unknown(keymap.names().chain(reviewing.names()).chain(paging.names()))?;
+    let flags = Config { diff: arguments.diff.clone(), ..arguments.config.clone() };
+    let config = config(&flags)?;
+    let bases = Keymaps { list: frame::keymap()?, page: page::keymap()?, diff: diff::keymap()? };
+    bases.bound(&config.keys, &Features::all())?;
     let directory = std::env::current_dir()?;
     let remote = match arguments.repository {
         Some(repository) => Remote::on_github(repository),
@@ -182,8 +181,8 @@ fn list(arguments: Arguments) -> Result<()> {
         tick(sender.clone(), interval);
     }
     let requests = Requests::default();
-    let reviewing = reviewing.retain(|binding| features.binds(binding.name));
-    let paging = paging.retain(|binding| features.binds(binding.name));
+    let Keymaps { list: keymap, page: paging, diff: reviewing } =
+        bases.bound(&config.keys, &features)?;
     let mut loader = Loader { forge, repository: repository.clone(), sender, requests };
     loader.count();
     let mut listing = Listing::new(repository.clone(), filter, colors);
@@ -215,6 +214,9 @@ fn list(arguments: Arguments) -> Result<()> {
         shelved: None,
         choosing: Picker::new(tints.picker()),
         diff: Diff { keymap: reviewing, presentation: config.diff.presentation(), theme },
+        bases,
+        flags,
+        settings: None,
     };
 
     session.draw(|frame| screen.draw(frame))?;
@@ -235,10 +237,28 @@ fn list(arguments: Arguments) -> Result<()> {
             session.draw(|frame| screen.draw(frame))?;
             continue;
         };
-        if handle(message, &mut screen, &mut loader, &mut session)? {
+        if route(message, &mut screen, &mut loader, &mut session)? {
             return Ok(());
         }
         session.draw(|frame| screen.draw(frame))?;
+    }
+}
+
+fn route(
+    message: Message,
+    screen: &mut Screen,
+    loader: &mut Loader,
+    session: &mut Session,
+) -> Result<bool> {
+    match message {
+        Message::Terminal(event @ (Event::Key(_) | Event::Mouse(_)))
+            if screen.settings.is_some() =>
+        {
+            screen.set(&event)?;
+
+            Ok(false)
+        }
+        message => handle(message, screen, loader, session),
     }
 }
 
@@ -556,6 +576,36 @@ struct Viewing {
     notice: Option<String>,
 }
 
+/// The keys of each of Glean's screens: the list, a pull request's page, and
+/// its diff.
+struct Keymaps {
+    list: Keymap<Action>,
+    page: Keymap<page::Action>,
+    diff: Keymap<diff::Action>,
+}
+
+impl Keymaps {
+    fn bound(&self, keys: &Rebindings, features: &Features) -> keys::Result<Self> {
+        let list = frame::rebound(&self.list, keys)?;
+        let page = self.page.clone().rebound(keys)?;
+        let diff = self.diff.clone().rebound(keys)?;
+        keys.unknown(list.names().chain(page.names()).chain(diff.names()))?;
+
+        Ok(self::Keymaps {
+            list: list.retain(|binding| features.binds(binding.name)),
+            page: page.retain(|binding| features.binds(binding.name)),
+            diff: diff.retain(|binding| features.binds(binding.name)),
+        })
+    }
+}
+
+/// The settings page while it is open, and the settings last applied to the
+/// screens under it.
+struct Settings {
+    page: settings::Page<()>,
+    applied: Config,
+}
+
 /// What every diff Glean opens is drawn with.
 struct Diff {
     keymap: Keymap<diff::Action>,
@@ -590,6 +640,9 @@ struct Screen {
     shelved: Option<Composer>,
     choosing: Picker<Choice>,
     diff: Diff,
+    bases: Keymaps,
+    flags: Config,
+    settings: Option<Settings>,
 }
 
 impl Screen {
@@ -645,6 +698,128 @@ impl Screen {
             reviewing.notify(notice);
         } else if let Some(page) = &mut self.page {
             page.notice = Some(notice);
+        }
+    }
+
+    fn set(&mut self, event: &Event) -> Result<()> {
+        let change = self.settings.as_mut().and_then(|open| match event {
+            Event::Key(key) => open.page.key(Key::from(*key)),
+            Event::Mouse(mouse) => open.page.mouse(*mouse),
+            _ => None,
+        });
+        match change {
+            Some(change) => self.changed(change),
+            None => Ok(()),
+        }
+    }
+
+    fn configure(&mut self, showing: Pane) {
+        match self.configuring(showing) {
+            Ok(open) => self.settings = Some(open),
+            Err(error) if self.page.is_some() => self.tell(error.to_string()),
+            Err(error) => self.notice = Some(error.to_string()),
+        }
+    }
+
+    fn configuring(&self, showing: Pane) -> Result<Settings> {
+        let applied = config(&self.flags)?;
+        let Keymaps { list, page, diff } =
+            self.bases.bound(&Rebindings::default(), &self.features)?;
+        let keymap = if self.reviewing() {
+            diff.map(|_| ())
+        } else if self.page.is_some() {
+            page.map(|_| ())
+        } else {
+            list.map(|_| ())
+        };
+        let mut page = settings::Page::new(
+            glean::config::sections(),
+            values(&self.flags)?,
+            keymap,
+            applied.keys.clone(),
+            self.tints.page(),
+        );
+        page.show(showing);
+
+        Ok(Settings { page, applied })
+    }
+
+    fn changed(&mut self, change: Change) -> Result<()> {
+        let Some(mut open) = self.settings.take() else {
+            return Ok(());
+        };
+        match change {
+            Change::Closed => return Ok(()),
+            Change::Setting { path, value } => match written(&path, value.as_ref()) {
+                Ok(()) => self.apply(&mut open)?,
+                Err(error) => open.page.notify(error.to_string()),
+            },
+            Change::Keys(keys) => match self.bases.bound(&keys, &self.features) {
+                Ok(bound) => {
+                    self.rebind(bound);
+                    if let Err(error) = rebound(&open.applied.keys, &keys) {
+                        open.page.notify(error.to_string());
+                    }
+                    open.applied.keys = keys;
+                }
+                Err(error) => open.page.refuse(error.to_string()),
+            },
+        }
+        self.settings = Some(open);
+
+        Ok(())
+    }
+
+    fn apply(&mut self, open: &mut Settings) -> Result<()> {
+        let fresh = match config(&self.flags) {
+            Ok(fresh) => fresh,
+            Err(error) => {
+                open.page.notify(error.to_string());
+                return Ok(());
+            }
+        };
+        let presentation = fresh.diff.presentation();
+        self.listing.label(fresh.labels.unwrap_or_default());
+        self.diff.presentation = presentation;
+        if let Some(reviewing) = &mut self.reviewing {
+            reviewing.present(presentation)?;
+        }
+        if let Some(page) = &mut self.page {
+            page.conversation.present(presentation);
+        }
+        let later = |config: &Config| {
+            (config.filter, config.refresh, config.diff.theme, config.diff.syntax_theme.clone())
+        };
+        if later(&fresh) != later(&open.applied) {
+            open.page.notify("this one takes effect the next time Glean starts");
+        }
+        open.applied = fresh;
+        open.page.update(values(&self.flags)?);
+
+        Ok(())
+    }
+
+    fn rebind(&mut self, bound: Keymaps) {
+        self.pending.clear();
+        self.keymap = bound.list;
+        self.paging = bound.page;
+        self.diff.keymap = bound.diff.clone();
+        if let Some(reviewing) = &mut self.reviewing {
+            reviewing.rebind(bound.diff);
+        }
+        let labels = self.labels();
+        if let Some(page) = &mut self.page {
+            page.pending.clear();
+            page.conversation.label(labels);
+        }
+    }
+
+    fn labels(&self) -> Keys {
+        Keys {
+            reply: page::key(&self.paging, "reply"),
+            resolve: page::key(&self.paging, "resolve-thread"),
+            merge: page::key(&self.paging, "merge"),
+            bypass: page::key(&self.paging, "bypass-rules"),
         }
     }
 
@@ -900,6 +1075,8 @@ impl Screen {
             Action::List(command) => self.listing.repeated(command, count),
             Action::Palette => self.palette.open("command", frame::commands(&self.keymap)),
             Action::Browse => self.browse(),
+            Action::Settings => self.configure(Pane::Settings),
+            Action::Keys => self.configure(Pane::Keys),
             Action::Open | Action::Reload | Action::Quit => return Some(action),
         }
 
@@ -929,12 +1106,7 @@ impl Screen {
         conversation.highlight(self.diff.theme.syntax.clone());
         conversation.present(self.diff.presentation);
         conversation.support(self.features.clone());
-        conversation.label(Keys {
-            reply: page::key(&self.paging, "reply"),
-            resolve: page::key(&self.paging, "resolve-thread"),
-            merge: page::key(&self.paging, "merge"),
-            bypass: page::key(&self.paging, "bypass-rules"),
-        });
+        conversation.label(self.labels());
         self.page = Some(Viewing {
             conversation,
             palette: Picker::new(self.tints.picker()),
@@ -1062,6 +1234,8 @@ impl Screen {
                     page.conversation.run(moving);
                 }
             }
+            Some(page::Action::Settings) => self.configure(Pane::Settings),
+            Some(page::Action::Keys) => self.configure(Pane::Keys),
             Some(other) => page.conversation.run(other),
         }
 
@@ -1168,6 +1342,8 @@ impl Screen {
                 self.files = false;
             }
             Asked::Quit => return Ok(true),
+            Asked::Settings => self.configure(Pane::Settings),
+            Asked::Keys => self.configure(Pane::Keys),
             Asked::Browse => {
                 let opened = open::that_detached(&reviewing.pull_request().url);
                 reviewing.notify(match opened {
@@ -1236,6 +1412,10 @@ impl Screen {
     }
 
     fn draw(&mut self, frame: &mut Frame) {
+        if let Some(open) = &mut self.settings {
+            frame.render_widget(&mut open.page, frame.area());
+            return;
+        }
         self.shown(frame);
         if let Some(composer) = &mut self.composer {
             let [above, _] =
@@ -1279,12 +1459,49 @@ impl Screen {
     }
 }
 
-fn config(arguments: &Arguments) -> Result<Config> {
+fn config(flags: &Config) -> Result<Config> {
     let file = config::Settings::of::<Config>("glean")?;
-    let flags = config::Settings::serialized(&Config {
-        diff: arguments.diff.clone(),
-        ..arguments.config.clone()
-    })?;
+    let flags = config::Settings::serialized(flags)?;
 
     Ok(file.over(flags).parse()?)
+}
+
+fn values(flags: &Config) -> Result<Values> {
+    let file = config::Settings::of::<Config>("glean")?;
+    let flagged = config::Settings::serialized(flags)?;
+    let written = file.table().clone();
+    let effective: Config = file.over(flagged.clone()).parse()?;
+    let effective = config::Settings::serialized(&effective.resolved())?;
+    let defaults = config::Settings::serialized(&Config::default().resolved())?;
+
+    Ok(Values {
+        effective: effective.table().clone(),
+        written,
+        flagged: flagged.table().clone(),
+        defaults: defaults.table().clone(),
+    })
+}
+
+fn written(path: &[String], value: Option<&toml::Value>) -> Result<()> {
+    let mut document = config::Document::open("glean")?;
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
+    match value {
+        Some(value) => document.set(&path, value),
+        None => document.remove(&path),
+    }
+
+    Ok(document.save()?)
+}
+
+fn rebound(before: &Rebindings, after: &Rebindings) -> Result<()> {
+    let mut document = config::Document::open("glean")?;
+    for name in before.commands.keys().filter(|name| !after.commands.contains_key(*name)) {
+        document.remove(&["keys", name]);
+    }
+    for (name, keys) in &after.commands {
+        let keys = keys.iter().map(|sequence| toml::Value::String(sequence.to_string())).collect();
+        document.set(&["keys", name], &toml::Value::Array(keys));
+    }
+
+    Ok(document.save()?)
 }

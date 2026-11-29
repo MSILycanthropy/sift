@@ -280,6 +280,8 @@ impl Conversation {
             | Action::Browse
             | Action::Reload
             | Action::Palette
+            | Action::Settings
+            | Action::Keys
             | Action::Back
             | Action::Quit => {}
         }

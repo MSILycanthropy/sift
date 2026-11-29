@@ -521,3 +521,8 @@ fn the_approve_button_is_lit_while_the_mouse_is_over_it() {
 
     assert_ne!(grounds(&mut reviewing).1, plain);
 }
+
+#[test]
+fn control_comma_asks_for_the_settings() {
+    assert_eq!(press(&mut reviewing(), "C-,"), Asked::Settings);
+}

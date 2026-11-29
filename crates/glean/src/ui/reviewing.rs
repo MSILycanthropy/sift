@@ -37,6 +37,8 @@ pub enum Asked {
     Back,
     Quit,
     Browse,
+    Settings,
+    Keys,
     Copy(String),
     Mark {
         path: PathBuf,
@@ -115,6 +117,15 @@ impl Reviewing {
             area: Rect::default(),
             tints,
         })
+    }
+
+    pub fn present(&mut self, presentation: Presentation) -> Result<()> {
+        self.review.present(presentation)
+    }
+
+    pub fn rebind(&mut self, keymap: Keymap<Action>) {
+        self.pending.clear();
+        self.keymap = keymap;
     }
 
     pub const fn pull_request(&self) -> &PullRequest {
@@ -231,6 +242,8 @@ impl Reviewing {
             Action::Back => return Ok(Asked::Back),
             Action::Browse => return Ok(Asked::Browse),
             Action::Quit => return Ok(Asked::Quit),
+            Action::Settings => return Ok(Asked::Settings),
+            Action::Keys => return Ok(Asked::Keys),
         }
 
         Ok(Asked::Nothing)

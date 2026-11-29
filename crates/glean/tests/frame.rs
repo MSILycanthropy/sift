@@ -67,3 +67,8 @@ fn a_rebinding_replaces_the_keys_a_command_came_with() {
         Pressed::Command { command: Action::Quit, count: None }
     );
 }
+
+#[test]
+fn control_comma_opens_the_settings_from_the_list() {
+    assert_eq!(pressed("C-,"), Pressed::Command { command: Action::Settings, count: None });
+}

@@ -97,3 +97,8 @@ fn a_number_typed_into_the_palette_offers_to_go_to_that_line() {
     assert_eq!(diff::leading("0"), Vec::new());
     assert_eq!(diff::leading("next"), Vec::new());
 }
+
+#[test]
+fn control_comma_opens_the_settings_from_the_diff() {
+    assert_eq!(pressed("C-,", &[]), command(Action::Settings));
+}

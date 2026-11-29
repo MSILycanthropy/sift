@@ -27,6 +27,7 @@ settings = { path = "../settings" }
 sift = { path = "../sift" }
 tabs = { path = "../tabs" }
 thiserror.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

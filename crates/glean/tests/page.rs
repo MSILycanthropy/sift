@@ -91,3 +91,8 @@ fn shift_s_submits_the_review_anywhere_and_shift_d_deletes_only_on_a_thread() {
     assert_eq!(press("D", &[page::THREAD]), command(Action::Delete));
     assert_eq!(press("D", &[]), Pressed::Nothing);
 }
+
+#[test]
+fn control_comma_opens_the_settings_from_a_pull_requests_page() {
+    assert_eq!(pressed("C-,"), command(Action::Settings));
+}

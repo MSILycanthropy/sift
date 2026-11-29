@@ -39,6 +39,18 @@ pub struct Config {
 }
 
 impl Config {
+    #[must_use]
+    pub fn resolved(&self) -> Self {
+        Self {
+            filter: Some(self.filter.unwrap_or_default()),
+            refresh: Some(self.refresh.unwrap_or(REFRESH)),
+            labels: Some(self.labels.unwrap_or_default()),
+            diff: self.diff.resolved(),
+            keys: self.keys.clone(),
+            forges: self.forges.clone(),
+        }
+    }
+
     pub fn refreshes(&self) -> Option<Duration> {
         match self.refresh.unwrap_or(REFRESH) {
             0 => None,

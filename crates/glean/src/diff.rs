@@ -23,6 +23,8 @@ pub enum Action {
     FindFile,
     GoToLine,
     Browse,
+    Settings,
+    Keys,
     Quit,
 }
 
@@ -66,6 +68,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "palette" => A::Palette, "Command palette", [":", "C-t"];
             "back" => A::Back, "Back to the list", ["q", "Esc"], hint: "back", pinned: true;
             "open-in-browser" => A::Browse, "Open in the browser", ["gx"];
+            "settings" => A::Settings, "Settings and keys", ["C-,"];
+            "keys" => A::Keys, "Keys", [];
             "quit" => A::Quit, "Quit", ["ZZ", "C-c"];
         }
         "Files" {

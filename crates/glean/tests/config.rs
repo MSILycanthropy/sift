@@ -78,3 +78,15 @@ fn the_settings_page_lists_gleans_settings_then_sifts() {
 
     insta::assert_snapshot!(screen);
 }
+
+#[test]
+fn settings_left_unset_resolve_to_what_glean_does_without_them() {
+    let resolved = Config::default().resolved();
+
+    assert_eq!((resolved.filter, resolved.refresh), (Some(Listing::Open), Some(60)));
+    assert_eq!(resolved.labels, Some(Labels::Dots));
+    assert_eq!(resolved.diff, sift::config::Config::default().resolved());
+
+    let set = Config { refresh: Some(0), labels: Some(Labels::Names), ..Config::default() };
+    assert_eq!((set.resolved().refresh, set.resolved().labels), (Some(0), Some(Labels::Names)));
+}
