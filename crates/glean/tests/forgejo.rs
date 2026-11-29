@@ -1,15 +1,18 @@
 //! That Glean asks Forgejo for the right pull requests, and reads its answers into the model.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::path::Path;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use glean::forge::{Cursor, Feature, Forge, Page};
 use glean::forgejo::{Client, Error};
 use glean::model::{
-    CheckState, Counts, Filter, Mergeability, PullRequest, Repository, ReviewDecision, State,
+    CheckState, Counts, Filter, MergeMethod, Mergeability, PullRequest, Repository, ReviewDecision,
+    State, Verdict,
 };
+use sift::diff::Side;
 
 const PULLS: &str = include_str!("fixtures/forgejo/pulls.json");
 const PULL: &str = include_str!("fixtures/forgejo/pull.json");
@@ -20,6 +23,7 @@ const COMMITS: &str = include_str!("fixtures/forgejo/commits.json");
 const STATUS: &str = include_str!("fixtures/forgejo/status.json");
 const FIRST: &str = include_str!("fixtures/forgejo/comments-40.json");
 const SECOND: &str = include_str!("fixtures/forgejo/comments-41.json");
+const OPENING: &str = include_str!("fixtures/forgejo/comment-400.json");
 const PENDING: &str = include_str!("fixtures/forgejo/comments-44.json");
 
 /// What a fake Forgejo answers one request with: a status, a body, and the
@@ -40,11 +44,13 @@ impl Answer {
     }
 }
 
-/// What a fake Forgejo saw of one request: the path and query asked for, and
-/// the headers sent with it.
+/// What a fake Forgejo saw of one request: the method, the path and query
+/// asked for, the headers sent with it, and its body if it had one.
 struct Asked {
+    method: String,
     target: String,
     headers: Vec<String>,
+    body: serde_json::Value,
 }
 
 fn serving(
@@ -71,12 +77,17 @@ fn serving(
                     }
                     lines.push(line);
                 }
-                let target = lines
-                    .remove(0)
-                    .split(' ')
-                    .nth(1)
-                    .expect("the request names what it asks for")
-                    .to_owned();
+                let first = lines.remove(0);
+                let mut words = first.split(' ');
+                let method = words.next().expect("the request names its method").to_owned();
+                let target = words.next().expect("the request names what it asks for").to_owned();
+                let length = lines.iter().find_map(|header| {
+                    let (name, value) = header.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse().ok())?
+                });
+                let mut received = vec![0; length.unwrap_or(0)];
+                reader.read_exact(&mut received).expect("the body reads");
+                let sent = serde_json::from_slice(&received).unwrap_or(serde_json::Value::Null);
 
                 let Answer { status, body, total } = answer(&target);
                 let total = total.map_or_else(String::new, |total| format!("x-total-count: {total}\r\n"));
@@ -86,7 +97,7 @@ fn serving(
                 );
                 reader.get_mut().write_all(response.as_bytes()).expect("the answer writes");
 
-                Asked { target, headers: lines }
+                Asked { method, target, headers: lines, body: sent }
             })
             .collect()
     });
@@ -116,6 +127,7 @@ fn opened(target: &str) -> Answer {
         "/api/v1/repos/tools/kit/issues/5/timeline" => TIMELINE,
         "/api/v1/repos/tools/kit/pulls/5/commits" => COMMITS,
         "/api/v1/repos/tools/kit/pulls/5/reviews/40/comments" => FIRST,
+        "/api/v1/repos/tools/kit/pulls/5/reviews/40/comments/400" => OPENING,
         "/api/v1/repos/tools/kit/pulls/5/reviews/41/comments" => SECOND,
         "/api/v1/repos/tools/kit/pulls/5/reviews/44/comments" => PENDING,
         path if path.ends_with("/status") => STATUS,
@@ -129,7 +141,8 @@ fn a_listing_reads_into_pull_requests_with_what_forgejo_already_knows_of_their_s
     let draft = &listed[0];
     let ready = &listed[1];
 
-    assert_eq!((draft.id.as_str(), draft.number, draft.state), ("7", 7, State::Draft));
+    assert_eq!(draft.id, "/repos/tools/kit/pulls/7");
+    assert_eq!((draft.number, draft.state), (7, State::Draft));
     assert_eq!((draft.author.as_str(), draft.head.name.as_str()), ("ada", "publish"));
     assert_eq!(draft.head.commit, "2222222222222222222222222222222222222222");
     assert_eq!(draft.created, "2026-07-09T08:59:54Z".parse().expect("the time reads"));
@@ -243,7 +256,7 @@ fn a_standing_adds_the_checks_and_the_reviews_to_what_the_listing_knew() {
     let (id, standing) =
         stood.into_iter().next().expect("one group answers").expect("the standing reads").remove(0);
 
-    assert_eq!(id, "5");
+    assert_eq!(id, "/repos/tools/kit/pulls/5");
     assert_eq!(standing.checks, Some(CheckState::Failed));
     assert_eq!(standing.review_decision, Some(ReviewDecision::Approved));
     assert_eq!((standing.added, standing.removed, standing.changed_files), (120, 14, 4));
@@ -301,16 +314,201 @@ fn a_host_that_tells_its_forgejo_version_is_forgejo_and_one_that_does_not_is_not
 }
 
 #[test]
-fn forgejo_offers_what_glean_can_read_and_refuses_every_write_for_now() {
+fn forgejo_offers_drafts_reopening_and_asking_for_changes_but_not_what_it_has_no_way_to_do() {
     let signed_out: Arc<dyn Forge> = Arc::new(Client::at("http://unused.invalid", None));
     let features = signed_out.features();
     assert_eq!(features.filters(), [Filter::Open, Filter::Closed]);
-    assert!(Feature::ALL.iter().all(|feature| !features.has(*feature)));
+    for feature in [Feature::Drafts, Feature::Reopen, Feature::RequestChanges] {
+        assert!(features.has(feature), "{feature:?}");
+    }
+    for feature in [Feature::ResolveThreads, Feature::ViewedFiles] {
+        assert!(!features.has(feature), "{feature:?}");
+    }
 
-    let refused = signed_out.comment(&listed().remove(0), "hello").expect_err("writes are refused");
-    assert_eq!(refused.to_string(), "Glean only reads from Forgejo so far");
+    let refused = signed_out.resolve("anything", true).expect_err("there is no way to resolve");
+    assert_eq!(refused.to_string(), "Forgejo has no way to do that from outside its own pages");
 
     let (client, _server) = serving(Some("secret"), 1, opened);
     let signed_in: Arc<dyn Forge> = Arc::new(client.identified().expect("the token names someone"));
     assert_eq!(signed_in.features().filters(), [Filter::Open, Filter::Mine, Filter::Closed]);
+}
+
+fn wrote(requests: usize, write: impl FnOnce(&Client, &PullRequest)) -> Vec<Asked> {
+    let ready = listed().remove(1);
+    let (client, server) = serving(Some("secret"), requests + 1, opened);
+    let client = client.identified().expect("the token names someone");
+    write(&client, &ready);
+
+    server.join().expect("the server answers").split_off(1)
+}
+
+fn sent(asked: &Asked) -> (&str, &str, String) {
+    (asked.method.as_str(), asked.target.as_str(), asked.body.to_string())
+}
+
+#[test]
+fn a_comment_is_posted_to_the_pull_requests_issue() {
+    let asked = wrote(1, |client, ready| client.comment(ready, "Looks good").expect("it posts"));
+
+    assert_eq!(
+        sent(&asked[0]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/issues/5/comments",
+            r#"{"body":"Looks good"}"#.to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_reply_joins_the_review_that_opened_the_thread_on_the_same_line() {
+    let thread = "/repos/tools/kit/pulls/5/reviews/40/comments/400";
+    let asked = wrote(2, |client, _| client.reply(thread, "Agreed").expect("it posts"));
+
+    assert_eq!(
+        (asked[0].method.as_str(), asked[0].target.as_str()),
+        ("GET", "/api/v1/repos/tools/kit/pulls/5/reviews/40/comments/400")
+    );
+    assert_eq!(
+        sent(&asked[1]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/pulls/5/reviews/40/comments",
+            r#"{"body":"Agreed","new_position":11,"old_position":0,"path":"src/wrap.rs"}"#
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_comment_on_a_line_sent_at_once_is_a_review_of_its_own() {
+    let asked = wrote(1, |client, ready| {
+        client
+            .thread(ready, Path::new("src/lines.rs"), Side::Old, &(6..=8), "Why?", false)
+            .expect("it posts");
+    });
+
+    assert_eq!(
+        sent(&asked[0]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/pulls/5/reviews",
+            r#"{"body":"","comments":[{"body":"Why?","new_position":0,"old_position":8,"path":"src/lines.rs"}],"event":"COMMENT"}"#.to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_comment_held_for_a_review_goes_to_a_draft_review_which_forgejo_starts_or_adds_to() {
+    let asked = wrote(1, |client, ready| {
+        client
+            .thread(ready, Path::new("src/wrap.rs"), Side::New, &(12..=12), "Hm", true)
+            .expect("it posts");
+    });
+
+    assert_eq!(
+        sent(&asked[0]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/pulls/5/reviews",
+            r#"{"body":"Draft review","comments":[{"body":"Hm","new_position":12,"old_position":0,"path":"src/wrap.rs"}],"event":"PENDING"}"#.to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_review_is_submitted_new_or_as_the_draft_it_finishes() {
+    let draft = "/repos/tools/kit/pulls/5/reviews/44";
+    let asked = wrote(2, |client, ready| {
+        client.review(ready, None, Verdict::Approve, "Ship it").expect("it posts");
+        client.review(ready, Some(draft), Verdict::RequestChanges, "").expect("it posts");
+    });
+
+    assert_eq!(
+        sent(&asked[0]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/pulls/5/reviews",
+            r#"{"body":"Ship it","comments":[],"event":"APPROVED"}"#.to_owned()
+        )
+    );
+    assert_eq!(
+        sent(&asked[1]),
+        (
+            "POST",
+            "/api/v1/repos/tools/kit/pulls/5/reviews/44",
+            r#"{"body":"","comments":[],"event":"REQUEST_CHANGES"}"#.to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_draft_review_and_a_comment_are_deleted_where_they_live() {
+    let asked = wrote(2, |client, _| {
+        client.discard("/repos/tools/kit/pulls/5/reviews/44").expect("it deletes");
+        client.delete("/repos/tools/kit/issues/comments/5").expect("it deletes");
+    });
+
+    assert_eq!(
+        (asked[0].method.as_str(), asked[0].target.as_str()),
+        ("DELETE", "/api/v1/repos/tools/kit/pulls/5/reviews/44")
+    );
+    assert_eq!(
+        (asked[1].method.as_str(), asked[1].target.as_str()),
+        ("DELETE", "/api/v1/repos/tools/kit/issues/comments/5")
+    );
+}
+
+#[test]
+fn merging_names_the_method_and_closing_and_reopening_set_the_state() {
+    let asked = wrote(3, |client, ready| {
+        client.merge(ready, MergeMethod::Squash).expect("it merges");
+        client.close(ready, true).expect("it closes");
+        client.close(ready, false).expect("it reopens");
+    });
+
+    assert_eq!(
+        sent(&asked[0]),
+        ("POST", "/api/v1/repos/tools/kit/pulls/5/merge", r#"{"Do":"squash"}"#.to_owned())
+    );
+    assert_eq!(
+        sent(&asked[1]),
+        ("PATCH", "/api/v1/repos/tools/kit/pulls/5", r#"{"state":"closed"}"#.to_owned())
+    );
+    assert_eq!(asked[2].body.to_string(), r#"{"state":"open"}"#);
+}
+
+#[test]
+fn a_draft_is_made_and_unmade_by_the_prefix_on_its_title() {
+    let asked = wrote(3, |client, ready| {
+        client.draft(ready, true).expect("it retitles");
+        client.draft(ready, true).expect("it retitles");
+        let drafted =
+            PullRequest { title: "[wip] WIP: Wrap long lines".to_owned(), ..ready.clone() };
+        client.draft(&drafted, false).expect("it retitles");
+    });
+
+    assert_eq!(
+        sent(&asked[0]),
+        (
+            "PATCH",
+            "/api/v1/repos/tools/kit/pulls/5",
+            r#"{"title":"WIP: Wrap long lines"}"#.to_owned()
+        )
+    );
+    assert_eq!(asked[1].body.to_string(), r#"{"title":"WIP: Wrap long lines"}"#);
+    assert_eq!(asked[2].body.to_string(), r#"{"title":"Wrap long lines"}"#);
+}
+
+#[test]
+fn a_write_forgejo_refuses_says_why_in_its_words() {
+    let ready = listed().remove(1);
+    let (client, _server) = serving(Some("secret"), 1, |_| Answer {
+        status: 405,
+        body: r#"{ "message": "Please try again later" }"#.to_owned(),
+        total: None,
+    });
+    let refused = client.merge(&ready, MergeMethod::Merge).expect_err("the merge is refused");
+
+    assert_eq!(refused.to_string(), "Forgejo answered 405: Please try again later");
 }

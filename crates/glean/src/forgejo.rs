@@ -6,6 +6,7 @@ mod details;
 mod forge;
 mod pull_requests;
 mod standings;
+mod writing;
 
 pub use client::Client;
 
@@ -26,8 +27,8 @@ pub enum Error {
     NotFound(String),
     #[error("not an address Glean can ask: {0}")]
     Address(String),
-    #[error("Glean only reads from Forgejo so far")]
-    ReadOnly,
+    #[error("Forgejo has no way to do that from outside its own pages")]
+    Unsupported,
     #[error("Forgejo sent a colour Glean cannot read: {0}")]
     Colour(String),
     #[error("Forgejo sent a timestamp Glean cannot read: {0}")]

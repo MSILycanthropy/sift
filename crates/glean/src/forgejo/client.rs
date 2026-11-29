@@ -3,8 +3,10 @@
 use std::fmt;
 use std::time::Duration;
 
-use serde::Deserialize;
+use reqwest::Method;
+use reqwest::blocking::RequestBuilder;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::forgejo::{Error, Result, User, printable};
 use crate::model::Repository;
@@ -93,12 +95,7 @@ impl Client {
             query => reqwest::Url::parse_with_params(&address, query),
         };
         let address = parsed.map_err(|_| Error::Address(address))?;
-        let request = self.agent.get(address);
-        let request = match &self.token {
-            Some(token) => request.header("authorization", format!("token {token}")),
-            None => request,
-        };
-        let response = request.send()?;
+        let response = self.signed(self.agent.get(address)).send()?;
         let status = response.status().as_u16();
         let total = response
             .headers()
@@ -112,6 +109,36 @@ impl Client {
             401 => Err(Error::Unauthorized),
             404 => Err(Error::NotFound(message(&body))),
             status => Err(Error::Status { status, message: message(&body) }),
+        }
+    }
+
+    pub(super) fn send<Body: Serialize>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Body>,
+    ) -> Result<()> {
+        let request = self.agent.request(method, format!("{}/api/v1{path}", self.address));
+        let request = match body {
+            Some(body) => request.json(body),
+            None => request,
+        };
+        let response = self.signed(request).send()?;
+        let status = response.status().as_u16();
+        let body = response.text()?;
+
+        match status {
+            200..300 => Ok(()),
+            401 => Err(Error::Unauthorized),
+            404 => Err(Error::NotFound(message(&body))),
+            status => Err(Error::Status { status, message: message(&body) }),
+        }
+    }
+
+    fn signed(&self, request: RequestBuilder) -> RequestBuilder {
+        match &self.token {
+            Some(token) => request.header("authorization", format!("token {token}")),
+            None => request,
         }
     }
 

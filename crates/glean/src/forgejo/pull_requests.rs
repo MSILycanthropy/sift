@@ -76,7 +76,7 @@ impl Client {
             };
             let more = more && !pulls.is_empty();
             for pull in pulls {
-                pull_requests.push(pull.into_model()?);
+                pull_requests.push(pull.into_model(repository)?);
             }
             page += 1;
             if !more {
@@ -129,7 +129,7 @@ impl Pull {
         }
     }
 
-    fn into_model(self) -> Result<PullRequest> {
+    fn into_model(self, repository: &Repository) -> Result<PullRequest> {
         let state = self.state();
         let standing = Standing {
             review_decision: None,
@@ -151,7 +151,7 @@ impl Pull {
             .collect::<Result<_>>()?;
 
         Ok(PullRequest {
-            id: self.number.to_string(),
+            id: within(repository, &format!("/pulls/{}", self.number)),
             number: self.number,
             url: printable(self.html_url),
             title: printable(self.title),

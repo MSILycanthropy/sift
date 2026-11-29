@@ -1,4 +1,4 @@
-//! Forgejo as one of the forges Glean speaks to: what it can read answered by its client, and every write refused for now.
+//! Forgejo as one of the forges Glean speaks to: everything a forge is asked, answered by its client where Forgejo has an answer.
 
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -8,17 +8,13 @@ use std::thread;
 use sift::diff::Side;
 
 use crate::fetch::{self, Login};
-use crate::forge::{Cursor, Error, Features, Forge, Page, Result};
+use crate::forge::{Cursor, Error, Feature, Features, Forge, Page, Result};
 use crate::forgejo::{self, Client};
 use crate::model::{
     Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict,
 };
 
 const USERNAME: &str = "glean";
-
-fn refused() -> Result<()> {
-    Err(forgejo::Error::ReadOnly.into())
-}
 
 impl Forge for Client {
     fn features(&self) -> Features {
@@ -27,7 +23,7 @@ impl Forge for Client {
             None => vec![Filter::Open, Filter::Closed],
         };
 
-        Features::of([], filters)
+        Features::of([Feature::Drafts, Feature::Reopen, Feature::RequestChanges], filters)
     }
 
     fn pull_requests(
@@ -85,64 +81,64 @@ impl Forge for Client {
     }
 
     fn mark(&self, _pull_request: &PullRequest, _path: &Path, _viewed: bool) -> Result<()> {
-        refused()
+        Err(forgejo::Error::Unsupported.into())
     }
 
-    fn comment(&self, _pull_request: &PullRequest, _body: &str) -> Result<()> {
-        refused()
+    fn comment(&self, pull_request: &PullRequest, body: &str) -> Result<()> {
+        Ok(Self::comment(self, pull_request, body)?)
     }
 
-    fn reply(&self, _thread: &str, _body: &str) -> Result<()> {
-        refused()
+    fn reply(&self, thread: &str, body: &str) -> Result<()> {
+        Ok(Self::reply(self, thread, body)?)
     }
 
     fn resolve(&self, _thread: &str, _resolved: bool) -> Result<()> {
-        refused()
+        Err(forgejo::Error::Unsupported.into())
     }
 
     fn thread(
         &self,
-        _pull_request: &PullRequest,
-        _path: &Path,
-        _side: Side,
-        _lines: &RangeInclusive<usize>,
-        _body: &str,
-        _pending: bool,
+        pull_request: &PullRequest,
+        path: &Path,
+        side: Side,
+        lines: &RangeInclusive<usize>,
+        body: &str,
+        pending: bool,
     ) -> Result<()> {
-        refused()
+        Ok(Self::thread(self, pull_request, path, side, lines, body, pending)?)
     }
 
     fn review(
         &self,
-        _pull_request: &PullRequest,
-        _pending: Option<&str>,
-        _verdict: Verdict,
-        _body: &str,
+        pull_request: &PullRequest,
+        pending: Option<&str>,
+        verdict: Verdict,
+        body: &str,
     ) -> Result<()> {
-        refused()
+        Ok(Self::review(self, pull_request, pending, verdict, body)?)
     }
 
-    fn discard(&self, _review: &str) -> Result<()> {
-        refused()
+    fn discard(&self, review: &str) -> Result<()> {
+        Ok(Self::discard(self, review)?)
     }
 
-    fn delete(&self, _comment: &str) -> Result<()> {
-        refused()
+    fn delete(&self, comment: &str) -> Result<()> {
+        Ok(Self::delete(self, comment)?)
     }
 
-    fn merge(&self, _pull_request: &PullRequest, _method: MergeMethod) -> Result<()> {
-        refused()
+    fn merge(&self, pull_request: &PullRequest, method: MergeMethod) -> Result<()> {
+        Ok(Self::merge(self, pull_request, method)?)
     }
 
     fn automerge(&self, _pull_request: &PullRequest, _method: Option<MergeMethod>) -> Result<()> {
-        refused()
+        Err(forgejo::Error::Unsupported.into())
     }
 
-    fn close(&self, _pull_request: &PullRequest, _closed: bool) -> Result<()> {
-        refused()
+    fn close(&self, pull_request: &PullRequest, closed: bool) -> Result<()> {
+        Ok(Self::close(self, pull_request, closed)?)
     }
 
-    fn draft(&self, _pull_request: &PullRequest, _draft: bool) -> Result<()> {
-        refused()
+    fn draft(&self, pull_request: &PullRequest, draft: bool) -> Result<()> {
+        Ok(Self::draft(self, pull_request, draft)?)
     }
 }

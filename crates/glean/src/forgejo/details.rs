@@ -15,7 +15,7 @@ use crate::model::{
     Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, Thread,
 };
 
-const DRAFTS: [&str; 2] = ["wip:", "[wip]"];
+pub(super) const DRAFTS: [&str; 2] = ["wip:", "[wip]"];
 
 #[derive(Deserialize)]
 struct Hosted {
@@ -74,15 +74,15 @@ struct Signature {
 }
 
 #[derive(Deserialize)]
-struct Remark {
+pub(super) struct Remark {
     id: u64,
     #[serde(default, deserialize_with = "nullable")]
     body: String,
-    path: String,
+    pub path: String,
     #[serde(default)]
-    position: usize,
+    pub position: usize,
     #[serde(default)]
-    original_position: usize,
+    pub original_position: usize,
     #[serde(default, deserialize_with = "nullable")]
     diff_hunk: String,
     #[serde(default)]
@@ -95,7 +95,8 @@ struct Remark {
 
 impl Client {
     pub fn details(&self, repository: &Repository, number: u64) -> Result<Details> {
-        let pull: Pull = self.get(&within(repository, &format!("/pulls/{number}")), &[])?;
+        let place = within(repository, &format!("/pulls/{number}"));
+        let pull: Pull = self.get(&place, &[])?;
         let hosted: Hosted = self.get(&within(repository, ""), &[])?;
         let reviews = self.reviews(repository, number)?;
         let entries: Vec<Entry> =
@@ -103,14 +104,14 @@ impl Client {
         let commits: Vec<Written> =
             self.every(&within(repository, &format!("/pulls/{number}/commits")))?;
         let checks = self.combined(repository, &pull.head.sha)?;
-        let threads = self.threads(repository, number, &reviews)?;
+        let threads = self.threads(&place, &reviews)?;
 
         let mut timeline = Vec::new();
         for entry in entries {
-            timeline.extend(entry.into_model()?);
+            timeline.extend(entry.into_model(repository)?);
         }
         for review in &reviews {
-            timeline.extend(submitted(review)?);
+            timeline.extend(submitted(&place, review)?);
         }
         for commit in commits {
             timeline.push(commit.into_model()?);
@@ -155,7 +156,10 @@ impl Client {
         Ok(Details {
             body: prose(pull.body),
             role: Role::None,
-            pending: reviews.iter().find(mine).map(|review| review.id.to_string()),
+            pending: reviews
+                .iter()
+                .find(mine)
+                .map(|review| format!("{place}/reviews/{}", review.id)),
             reviewers: reviewed.chain(awaited).collect(),
             timeline: timeline.into_iter().map(|(_, activity)| activity).collect(),
             threads,
@@ -183,25 +187,20 @@ impl Client {
         })
     }
 
-    fn threads(
-        &self,
-        repository: &Repository,
-        number: u64,
-        reviews: &[Reviewed],
-    ) -> Result<Vec<Thread>> {
+    fn threads(&self, place: &str, reviews: &[Reviewed]) -> Result<Vec<Thread>> {
         let mut remarks = Vec::new();
         for review in reviews.iter().filter(|review| review.comments_count > 0) {
-            let path = format!("/pulls/{number}/reviews/{}/comments", review.id);
-            let said: Vec<Remark> = self.every(&within(repository, &path))?;
+            let within = format!("{place}/reviews/{}", review.id);
+            let said: Vec<Remark> = self.every(&format!("{within}/comments"))?;
             for remark in said {
                 let at = moment(&remark.created_at)?;
-                remarks.push((at, review, remark));
+                remarks.push((at, review, within.clone(), remark));
             }
         }
         remarks.sort_by_key(|(at, ..)| *at);
 
         let mut threads: Vec<Thread> = Vec::new();
-        for (at, review, remark) in remarks {
+        for (at, review, within, remark) in remarks {
             let path = PathBuf::from(printable(remark.path));
             let placement = if remark.position > 0 {
                 Placement::Lines { side: Side::New, lines: remark.position..=remark.position }
@@ -212,7 +211,7 @@ impl Client {
                 Placement::File
             };
             let comment = Comment {
-                id: remark.id.to_string(),
+                id: format!("{within}/comments/{}", remark.id),
                 author: who(remark.user),
                 role: Role::None,
                 body: prose(remark.body),
@@ -225,7 +224,7 @@ impl Client {
                 Some(thread) => thread.comments.push(comment),
                 None => threads.push(Thread {
                     id: comment.id.clone(),
-                    review: Some(review.id.to_string()),
+                    review: Some(within),
                     path,
                     placement,
                     excerpt: prose(remark.diff_hunk),
@@ -240,12 +239,12 @@ impl Client {
 }
 
 impl Entry {
-    fn into_model(self) -> Result<Option<(Timestamp, Activity)>> {
+    fn into_model(self, repository: &Repository) -> Result<Option<(Timestamp, Activity)>> {
         let at = moment(&self.created_at)?;
         let kind = match self.kind.as_str() {
             "comment" => {
                 let comment = Comment {
-                    id: self.id.to_string(),
+                    id: within(repository, &format!("/issues/comments/{}", self.id)),
                     author: who(self.user),
                     role: Role::None,
                     body: prose(self.body),
@@ -304,7 +303,7 @@ impl Written {
     }
 }
 
-fn submitted(review: &Reviewed) -> Result<Option<(Timestamp, Activity)>> {
+fn submitted(place: &str, review: &Reviewed) -> Result<Option<(Timestamp, Activity)>> {
     let (Some(at), "APPROVED" | "REQUEST_CHANGES" | "COMMENT") =
         (review.submitted_at.as_deref(), review.state.as_str())
     else {
@@ -313,7 +312,7 @@ fn submitted(review: &Reviewed) -> Result<Option<(Timestamp, Activity)>> {
     let at = moment(at)?;
     let author = review.user.as_ref().map(|user| User { login: user.login.clone() });
     let review = Review {
-        id: review.id.to_string(),
+        id: format!("{place}/reviews/{}", review.id),
         author: who(author),
         state: if review.dismissed { ReviewState::Dismissed } else { review_state(&review.state) },
         body: prose(review.body.clone()),
@@ -332,7 +331,7 @@ fn review_state(state: &str) -> ReviewState {
     }
 }
 
-fn draft(title: &str) -> bool {
+pub(super) fn draft(title: &str) -> bool {
     let title = title.trim_start().to_ascii_lowercase();
     DRAFTS.iter().any(|prefix| title.starts_with(prefix))
 }

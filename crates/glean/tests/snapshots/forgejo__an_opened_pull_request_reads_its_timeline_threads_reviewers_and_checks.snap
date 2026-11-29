@@ -6,7 +6,7 @@ Details {
     body: "Wraps at words.\n\nCloses #3.",
     role: None,
     pending: Some(
-        "44",
+        "/repos/tools/kit/pulls/5/reviews/44",
     ),
     timeline: [
         Commit(
@@ -36,7 +36,7 @@ Details {
         ),
         Comment(
             Comment {
-                id: "5",
+                id: "/repos/tools/kit/issues/comments/5",
                 author: "ada",
                 role: None,
                 body: "Nice, I'll look today.",
@@ -47,7 +47,7 @@ Details {
         ),
         Review(
             Review {
-                id: "40",
+                id: "/repos/tools/kit/pulls/5/reviews/40",
                 author: "ada",
                 state: ChangesRequested,
                 body: "The cursor ends up in the wrong place.",
@@ -84,7 +84,7 @@ Details {
         ),
         Review(
             Review {
-                id: "41",
+                id: "/repos/tools/kit/pulls/5/reviews/41",
                 author: "grace",
                 state: Commented,
                 body: "",
@@ -95,7 +95,7 @@ Details {
         ),
         Review(
             Review {
-                id: "42",
+                id: "/repos/tools/kit/pulls/5/reviews/42",
                 author: "ada",
                 state: Approved,
                 body: "",
@@ -121,9 +121,9 @@ Details {
     ],
     threads: [
         Thread {
-            id: "400",
+            id: "/repos/tools/kit/pulls/5/reviews/40/comments/400",
             review: Some(
-                "40",
+                "/repos/tools/kit/pulls/5/reviews/40",
             ),
             path: "src/wrap.rs",
             placement: Lines {
@@ -133,7 +133,7 @@ Details {
             excerpt: "@@ -10,3 +10,4 @@ fn wrap() {\n     let width = area.width;\n+    let cursor = width;\n",
             comments: [
                 Comment {
-                    id: "400",
+                    id: "/repos/tools/kit/pulls/5/reviews/40/comments/400",
                     author: "ada",
                     role: None,
                     body: "Is this off by one?",
@@ -142,7 +142,7 @@ Details {
                     pending: false,
                 },
                 Comment {
-                    id: "410",
+                    id: "/repos/tools/kit/pulls/5/reviews/41/comments/410",
                     author: "grace",
                     role: None,
                     body: "It was. Fixed.",
@@ -154,9 +154,9 @@ Details {
             resolved: true,
         },
         Thread {
-            id: "440",
+            id: "/repos/tools/kit/pulls/5/reviews/44/comments/440",
             review: Some(
-                "44",
+                "/repos/tools/kit/pulls/5/reviews/44",
             ),
             path: "src/lines.rs",
             placement: Lines {
@@ -166,7 +166,7 @@ Details {
             excerpt: "@@ -8,1 +8,0 @@\n-    old();\n",
             comments: [
                 Comment {
-                    id: "440",
+                    id: "/repos/tools/kit/pulls/5/reviews/44/comments/440",
                     author: "ethan",
                     role: None,
                     body: "Why was this removed?",
