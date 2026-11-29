@@ -254,4 +254,6 @@ Details {
         Squash,
     ),
     auto_merge_allowed: true,
+    readiness: Blocked,
+    can_bypass: true,
 }

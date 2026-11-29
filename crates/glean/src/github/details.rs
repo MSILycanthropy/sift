@@ -8,7 +8,7 @@ use sift::diff::Side;
 use crate::github::{Client, Error, Result, moment, printable};
 use crate::model::{
     Activity, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, MergeMethod,
-    Placement, Repository, Review, ReviewState, Reviewer, Role, State, Thread,
+    Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, State, Thread,
 };
 
 const QUERY: &str = include_str!("details.graphql");
@@ -63,6 +63,12 @@ struct Found {
     state: Option<String>,
     #[serde(default)]
     is_draft: bool,
+    #[serde(default)]
+    merge_state_status: String,
+    #[serde(default)]
+    viewer_can_merge_as_admin: bool,
+    #[serde(default)]
+    viewer_can_enable_auto_merge: bool,
     #[serde(default)]
     auto_merge_request: Option<Queued>,
     #[serde(default)]
@@ -240,7 +246,7 @@ impl Client {
             Error::NotFound(format!("{repository} has no pull request #{number}"))
         })?;
 
-        let allowed = hosted.auto_merge_allowed;
+        let allowed = hosted.auto_merge_allowed && found.viewer_can_enable_auto_merge;
         let methods =
             methods.into_iter().filter(|(allowed, _)| *allowed).map(|(_, method)| method).collect();
 
@@ -283,10 +289,21 @@ impl Found {
             _ => MergeMethod::Merge,
         });
 
+        let readiness = match self.merge_state_status.as_str() {
+            "CLEAN" | "HAS_HOOKS" => Readiness::Clean,
+            "BLOCKED" => Readiness::Blocked,
+            "BEHIND" => Readiness::Behind,
+            "DIRTY" => Readiness::Conflicting,
+            "UNSTABLE" => Readiness::Unstable,
+            _ => Readiness::Unknown,
+        };
+
         Ok(Details {
             state,
             auto_merge,
             auto_merge_allowed: false,
+            readiness,
+            can_bypass: self.viewer_can_merge_as_admin,
             pending: self
                 .reviews
                 .and_then(|reviews| reviews.nodes.into_iter().next())

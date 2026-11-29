@@ -17,7 +17,8 @@ use sift::ui::{Draw, Excerpt, Mode, Presentation};
 
 use crate::model::{
     Activity, Change, ChangeKind, Check, CheckState, Commit, Details, MergeMethod, Mergeability,
-    Placement, PullRequest, Repository, ReviewDecision, ReviewState, Role, State, Thread,
+    Placement, PullRequest, Readiness, Repository, ReviewDecision, ReviewState, Role, State,
+    Thread,
 };
 use crate::page::{self, Action};
 use crate::ui::{Colors, Heading, Markdown, Pill, Reading, Subject, Tab, ago, icon};
@@ -66,6 +67,17 @@ pub struct Keys {
     pub reply: String,
     pub resolve: String,
     pub merge: String,
+    pub bypass: String,
+}
+
+/// What the merge box's leading button would do to an open pull request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Landing {
+    Merge,
+    Bypass,
+    Queue,
+    Unqueue,
+    Stuck,
 }
 
 /// Something on the timeline a click presses: the lines and columns of the
@@ -109,6 +121,7 @@ pub struct Conversation {
     area: Rect,
     main: Rect,
     keys: Keys,
+    bypass: bool,
     buttons: Vec<Button>,
     hover: Option<Position>,
     viewer: Option<String>,
@@ -139,6 +152,7 @@ impl Conversation {
             area: Rect::default(),
             main: Rect::default(),
             keys: Keys::default(),
+            bypass: false,
             buttons: Vec::new(),
             hover: None,
             viewer: None,
@@ -170,6 +184,7 @@ impl Conversation {
             self.pull_request.state = state;
         }
         self.details = details;
+        self.bypass = self.bypass && self.bypassable();
         self.written.clear();
         self.progress = Progress::Loaded;
         self.follow = true;
@@ -245,12 +260,17 @@ impl Conversation {
                 self.resolved = !self.resolved;
                 self.follow = true;
             }
+            Action::Bypass => {
+                self.bypass = !self.bypass && self.bypassable();
+                self.follow = true;
+            }
             Action::Comment
             | Action::Reply
             | Action::Resolve
             | Action::Submit
             | Action::Approve
             | Action::Merge
+            | Action::Draft
             | Action::Close
             | Action::Delete
             | Action::Files
@@ -389,6 +409,39 @@ impl Conversation {
         &self.details
     }
 
+    fn held(&self) -> bool {
+        matches!(self.details.readiness, Readiness::Blocked | Readiness::Behind)
+    }
+
+    fn conflicting(&self) -> bool {
+        let standing = self.pull_request.standing.as_ref();
+
+        self.details.readiness == Readiness::Conflicting
+            || standing.is_some_and(|standing| standing.mergeability == Mergeability::Conflicting)
+    }
+
+    fn bypassable(&self) -> bool {
+        self.pull_request.state == State::Open && self.held() && self.details.can_bypass
+    }
+
+    pub fn mergeable(&self) -> bool {
+        !self.conflicting() && (!self.held() || self.landing_as() == Landing::Bypass)
+    }
+
+    pub fn landing_as(&self) -> Landing {
+        if self.bypass && self.bypassable() {
+            Landing::Bypass
+        } else if self.details.auto_merge.is_some() {
+            Landing::Unqueue
+        } else if !self.held() && !self.conflicting() {
+            Landing::Merge
+        } else if self.details.auto_merge_allowed {
+            Landing::Queue
+        } else {
+            Landing::Stuck
+        }
+    }
+
     pub fn resolve(&mut self, id: &str, resolved: bool) {
         for thread in &mut self.details.threads {
             if thread.id == id {
@@ -436,7 +489,7 @@ impl Conversation {
         };
         let accent = Color::from(self.colors.accent);
         let style = match button.action {
-            Action::Reply => Style::new().fg(accent),
+            Action::Reply | Action::Bypass | Action::Draft => Style::new().fg(accent),
             _ => Style::new().fg(Color::from(self.colors.tints.background)).bg(accent),
         };
         for line in button.lines.clone().filter(|line| *line >= self.top) {
@@ -629,25 +682,45 @@ impl Conversation {
                 }
                 Entry::Merge => {
                     let drawn = self.shut(self.merge(selected, width), folded, width, 1);
-                    if let (false, Some((primary, secondary))) = (folded, self.landing()) {
-                        let line = lines.len() + drawn.len() - 2;
-                        let after = RAILED + primary.len() + 2 + self.keys.merge.len() + 3;
+                    let end = lines.len() + drawn.len();
+                    lines.extend(drawn);
+                    if folded {
+                        continue;
+                    }
+                    let mut press = |line: usize, columns: Range<usize>, action: Action| {
                         buttons.push(Button {
                             entry: index,
                             lines: line..line + 1,
-                            columns: RAILED..RAILED + primary.len(),
-                            action: Action::Merge,
+                            columns,
+                            action,
                         });
+                    };
+                    if let Some((primary, secondary)) = self.landing() {
+                        let primary = primary.chars().count();
+                        let after = RAILED + primary + 2 + self.keys.merge.len() + 3;
+                        press(end - 2, RAILED..RAILED + primary, Action::Merge);
                         if let Some(secondary) = secondary {
-                            buttons.push(Button {
-                                entry: index,
-                                lines: line..line + 1,
-                                columns: after..after + secondary.len(),
-                                action: Action::Close,
-                            });
+                            press(end - 2, after..after + secondary.len(), Action::Close);
+                        }
+                        if self.bypassable() {
+                            let wide = BYPASS.chars().count() + 4;
+                            press(end - 4, RAILED..RAILED + wide, Action::Bypass);
                         }
                     }
-                    lines.extend(drawn);
+                    if self.pull_request.state == State::Open {
+                        let (asking, link) = STILL;
+                        let pad = width.saturating_sub(asking.len() + link.len());
+                        press(
+                            end,
+                            pad + asking.len()..pad + asking.len() + link.len(),
+                            Action::Draft,
+                        );
+                        lines.push(Line::from(vec![
+                            Span::raw(" ".repeat(pad)),
+                            Span::styled(asking, self.muted()),
+                            Span::styled(link, self.muted().add_modifier(Modifier::UNDERLINED)),
+                        ]));
+                    }
                 }
             }
         }
@@ -1055,7 +1128,7 @@ impl Conversation {
     }
 
     fn merge(&self, selected: bool, width: usize) -> Vec<Line<'static>> {
-        let (glyph, word, color) = self.state();
+        let (glyph, _, color) = self.state();
         let verdict = self.verdict();
         let edge = if selected { self.edge(true) } else { Self::ink(verdict) };
         let frame = Frame { width, edge };
@@ -1063,132 +1136,249 @@ impl Conversation {
             Span::styled(format!("{glyph} "), Self::ink(color)),
             Span::styled("Merge", Self::ink(verdict).add_modifier(Modifier::BOLD)),
         ];
+        let mut sections = self.sections(&frame);
+        if sections.is_empty() {
+            sections.push(vec![frame.row(vec![Span::styled("Nothing known yet.", self.muted())])]);
+        }
+        sections.extend(self.landing_rows(&frame));
         let mut lines = vec![frame.top(title, Vec::new())];
-        let good = self.colors.tints.added_text;
-        let bad = self.colors.tints.removed_text;
-        let waiting = self.colors.tints.attention;
-        let mut say = |glyph: &'static str, color: Rgb, words: String, detail: String| {
-            lines.push(frame.row(vec![
-                Span::styled(format!("{glyph} "), Self::ink(color)),
-                Span::raw(words),
-                Span::styled(format!("   {detail}"), self.muted()),
-            ]));
+        for (index, section) in sections.into_iter().enumerate() {
+            if index > 0 {
+                lines.push(frame.rule());
+            }
+            lines.extend(section);
+        }
+        lines.push(frame.bottom());
+
+        lines
+    }
+
+    fn stated(
+        &self,
+        frame: &Frame,
+        (glyph, color): (&'static str, Rgb),
+        title: &str,
+        detail: &str,
+    ) -> Vec<Line<'static>> {
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        let mut rows = vec![frame.row(vec![
+            Span::styled(format!("{glyph}  "), Self::ink(color)),
+            Span::styled(title.to_owned(), bold),
+        ])];
+        if !detail.is_empty() {
+            rows.push(self.aside(frame, detail));
+        }
+
+        rows
+    }
+
+    fn aside(&self, frame: &Frame, words: &str) -> Line<'static> {
+        let fitted: String = words.chars().take(frame.room().saturating_sub(3)).collect();
+
+        frame.row(vec![Span::raw("   "), Span::styled(fitted, self.muted())])
+    }
+
+    fn sections(&self, frame: &Frame) -> Vec<Vec<Line<'static>>> {
+        let tints = self.colors.tints;
+        let state = self.pull_request.state;
+        if !matches!(state, State::Open | State::Draft) {
+            let (glyph, word, color) = self.state();
+            let words = format!("This pull request is {}", word.to_lowercase());
+            return vec![self.stated(frame, (glyph, color), &words, "")];
+        }
+        let mut sections = Vec::new();
+        if state == State::Draft {
+            sections.push(self.stated(
+                frame,
+                (icon::DRAFT, tints.muted),
+                "This pull request is still a draft",
+                "Mark it ready for review to merge it.",
+            ));
+        }
+        sections.extend(self.reviewed(frame));
+        sections.extend(self.tested(frame));
+        sections.extend(self.based(frame));
+        if let Some(method) = self.details.auto_merge {
+            let detail =
+                format!("It will be merged {} once its requirements are met.", queued(method));
+            let sign = (icon::RUNNING, tints.attention);
+            sections.push(self.stated(frame, sign, "Auto-merge is on", &detail));
+        }
+
+        sections
+    }
+
+    fn reviewed(&self, frame: &Frame) -> Option<Vec<Line<'static>>> {
+        let tints = self.colors.tints;
+        let reviewers = &self.details.reviewers;
+        let count = |state: Option<ReviewState>| {
+            reviewers.iter().filter(|reviewer| reviewer.state == state).count()
         };
-
-        if !matches!(self.pull_request.state, State::Open | State::Draft) {
-            say(
-                glyph,
-                color,
-                format!("This pull request is {}", word.to_lowercase()),
-                String::new(),
-            );
-            lines.extend(self.landing_row(&frame));
-            lines.push(frame.bottom());
-            return lines;
-        }
-        if self.pull_request.state == State::Draft {
-            say(
-                icon::DRAFT,
-                self.colors.tints.muted,
-                "This is still a draft".to_owned(),
-                String::new(),
-            );
-        }
-
-        let standing = self.pull_request.standing.as_ref();
-        match standing.and_then(|standing| standing.review_decision) {
-            Some(ReviewDecision::Approved) => {
-                say(icon::APPROVED, good, "Changes approved".to_owned(), String::new());
+        let decision = self.pull_request.standing.as_ref()?.review_decision?;
+        let mut rows = match decision {
+            ReviewDecision::Approved => {
+                let approving = count(Some(ReviewState::Approved)).max(1);
+                let detail = format!(
+                    "{} by reviewers with write access.",
+                    counted(approving, "approving review")
+                );
+                self.stated(frame, (icon::APPROVED, tints.added_text), "Changes approved", &detail)
             }
-            Some(ReviewDecision::ChangesRequested) => {
-                say(icon::CHANGES_REQUESTED, bad, "Changes requested".to_owned(), String::new());
+            ReviewDecision::ChangesRequested => {
+                let against = count(Some(ReviewState::ChangesRequested)).max(1);
+                let detail = format!(
+                    "{} requesting changes by reviewers with write access.",
+                    counted(against, "review")
+                );
+                let sign = (icon::CHANGES_REQUESTED, tints.removed_text);
+                self.stated(frame, sign, "Changes requested", &detail)
             }
-            Some(ReviewDecision::ReviewRequired) => {
-                say(icon::REVIEW_REQUIRED, waiting, "Review required".to_owned(), String::new());
+            ReviewDecision::ReviewRequired => {
+                self.stated(frame, (icon::FAILED, tints.removed_text), "Review required", REQUIRED)
             }
-            None => {}
+        };
+        let awaited = count(None);
+        if awaited > 0 {
+            let words = format!("{} {}", icon::PERSON, counted(awaited, "pending review"));
+            rows.push(self.aside(frame, &words));
         }
 
+        Some(rows)
+    }
+
+    fn tested(&self, frame: &Frame) -> Option<Vec<Line<'static>>> {
+        let tints = self.colors.tints;
         let count = |wanted: &[CheckState]| {
             self.details.checks.iter().filter(|check| wanted.contains(&check.state)).count()
         };
         let failing = count(&[CheckState::Failed, CheckState::Cancelled]);
         let running = count(&[CheckState::Pending, CheckState::Running]);
         let passing = count(&[CheckState::Passed]);
-        if !self.details.checks.is_empty() {
-            let tally = [(failing, "failing"), (running, "in progress"), (passing, "successful")]
-                .into_iter()
-                .filter(|(count, _)| *count > 0)
-                .map(|(count, word)| format!("{count} {word}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            if failing > 0 {
-                say(icon::FAILED, bad, "Some checks were not successful".to_owned(), tally);
-            } else if running > 0 {
-                say(icon::RUNNING, waiting, "Some checks haven't completed yet".to_owned(), tally);
-            } else {
-                say(icon::PASSED, good, "All checks have passed".to_owned(), tally);
-            }
+        if self.details.checks.is_empty() {
+            return None;
         }
+        let tally = [(failing, "failing"), (running, "in progress"), (passing, "successful")]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, word)| format!("{count} {word}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let tally = match self.details.checks.len() {
+            1 => format!("{tally} check"),
+            _ => format!("{tally} checks"),
+        };
+        let (sign, title) = if failing > 0 {
+            ((icon::FAILED, tints.removed_text), "Some checks were not successful")
+        } else if running > 0 {
+            ((icon::RUNNING, tints.attention), "Some checks haven't completed yet")
+        } else {
+            ((icon::PASSED, tints.added_text), "All checks have passed")
+        };
 
-        match standing.map(|standing| standing.mergeability) {
-            Some(Mergeability::Clean) => {
-                say(
-                    icon::PASSED,
-                    good,
-                    "No conflicts with the base branch".to_owned(),
-                    String::new(),
-                );
-            }
-            Some(Mergeability::Conflicting) => {
-                let words = "This branch has conflicts that must be resolved".to_owned();
-                say(icon::FAILED, bad, words, String::new());
-            }
-            Some(Mergeability::Unknown) | None => {}
-        }
-        if let Some(method) = self.details.auto_merge {
-            say(icon::RUNNING, waiting, "Auto-merge is on".to_owned(), queued(method).to_owned());
-        }
-        if lines.len() == 1 {
-            lines.push(frame.row(vec![Span::styled("Nothing known yet.", self.muted())]));
-        }
-        lines.extend(self.landing_row(&frame));
-        lines.push(frame.bottom());
-
-        lines
+        Some(self.stated(frame, sign, title, &tally))
     }
 
-    fn landing(&self) -> Option<(&'static str, Option<&'static str>)> {
+    fn based(&self, frame: &Frame) -> Option<Vec<Line<'static>>> {
+        let tints = self.colors.tints;
+        let standing = self.pull_request.standing.as_ref();
+        let bad = (icon::TROUBLE, tints.removed_text);
+        if self.conflicting() {
+            let title = "This branch has conflicts that must be resolved";
+            return Some(self.stated(frame, bad, title, "Resolve them on the branch, then push."));
+        }
+        match self.details.readiness {
+            Readiness::Blocked if self.pull_request.state == State::Open => {
+                Some(self.stated(frame, bad, "Merging is blocked", self.blocker()))
+            }
+            Readiness::Behind => Some(self.stated(
+                frame,
+                (icon::TROUBLE, tints.attention),
+                "This branch is out-of-date with the base branch",
+                "Bring it up to date with its base to merge it.",
+            )),
+            _ if standing.is_some_and(|standing| standing.mergeability == Mergeability::Clean) => {
+                Some(self.stated(
+                    frame,
+                    (icon::PASSED, tints.added_text),
+                    "No conflicts with the base branch",
+                    "Merging can be performed automatically.",
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn blocker(&self) -> &'static str {
+        let standing = self.pull_request.standing.as_ref();
+        let checked = |wanted: &[CheckState]| {
+            self.details.checks.iter().any(|check| wanted.contains(&check.state))
+        };
+        match standing.and_then(|standing| standing.review_decision) {
+            Some(ReviewDecision::ReviewRequired) => REQUIRED,
+            Some(ReviewDecision::ChangesRequested) => {
+                "Changes were requested by a reviewer with write access."
+            }
+            _ if checked(&[CheckState::Failed, CheckState::Cancelled]) => {
+                "Required checks have failed."
+            }
+            _ if checked(&[CheckState::Pending, CheckState::Running]) => {
+                "Required checks have not finished."
+            }
+            _ => "The rules of the base branch are not met.",
+        }
+    }
+
+    fn landing(&self) -> Option<(String, Option<&'static str>)> {
+        let close = Some(" Close pull request ");
+        let landing = self.landing_as();
+        let words = match landing {
+            Landing::Merge | Landing::Stuck => "Merge pull request",
+            Landing::Bypass => "Bypass rules and merge",
+            Landing::Queue => "Enable auto-merge",
+            Landing::Unqueue => "Disable auto-merge",
+        };
+        let method = match (landing, self.details.merge_methods.as_slice()) {
+            (Landing::Unqueue | Landing::Stuck, _) => "",
+            (_, [MergeMethod::Merge]) => " (merge commit)",
+            (_, [MergeMethod::Squash]) => " (squash)",
+            (_, [MergeMethod::Rebase]) => " (rebase)",
+            _ => "",
+        };
         match self.pull_request.state {
             State::Merged => None,
-            State::Closed => Some((" Reopen pull request ", None)),
-            State::Draft => Some((" Ready for review ", Some(" Close pull request "))),
-            State::Open => Some((" Merge pull request ", Some(" Close pull request "))),
+            State::Closed => Some((" Reopen pull request ".to_owned(), None)),
+            State::Draft => Some((" Ready for review ".to_owned(), close)),
+            State::Open => Some((format!(" {words}{method} "), close)),
         }
     }
 
-    fn landing_row(&self, frame: &Frame) -> Vec<Line<'static>> {
-        let Some((primary, secondary)) = self.landing() else {
-            return Vec::new();
-        };
+    fn landing_rows(&self, frame: &Frame) -> Option<Vec<Line<'static>>> {
+        let (primary, secondary) = self.landing()?;
         let tints = self.colors.tints;
         let plain = Style::new().fg(Color::from(tints.foreground)).bg(Color::from(tints.gutter));
-        let standing = self.pull_request.standing.as_ref();
-        let blocked =
-            standing.is_some_and(|standing| standing.mergeability == Mergeability::Conflicting);
-        let ready = self.pull_request.state == State::Open && !blocked;
-        let leading = if ready {
-            Style::new().fg(Color::from(tints.background)).bg(Color::from(tints.added_text))
-        } else {
-            plain
+        let filled = |color: Rgb| Style::new().fg(Color::from(tints.background)).bg(color.into());
+        let leading = match (self.pull_request.state, self.landing_as()) {
+            (State::Open, Landing::Merge) => filled(tints.added_text),
+            (State::Open, Landing::Bypass) => filled(tints.removed_text),
+            _ => plain,
         };
+        let mut rows = Vec::new();
+        if self.bypassable() {
+            let ticked = if self.bypass { "[x]" } else { "[ ]" };
+            rows.push(frame.row(vec![
+                Span::styled(format!("{ticked} {BYPASS}"), Self::ink(tints.removed_text)),
+                Span::styled(format!("  {}", self.keys.bypass), self.faint()),
+            ]));
+            rows.push(frame.row(Vec::new()));
+        }
         let mut row = vec![
             Span::styled(primary, leading),
             Span::styled(format!("  {}   ", self.keys.merge), self.faint()),
         ];
         row.extend(secondary.map(|secondary| Span::styled(secondary, plain)));
+        rows.push(frame.row(row));
 
-        vec![frame.rule(), frame.row(row)]
+        Some(rows)
     }
 
     fn sidebar(&self, area: Rect, buffer: &mut Buffer) {
@@ -1506,6 +1696,19 @@ fn hashed(text: &str) -> u64 {
     text.hash(&mut hasher);
 
     hasher.finish()
+}
+
+const BYPASS: &str = "Merge without waiting for requirements to be met (bypass rules)";
+
+const REQUIRED: &str = "An approving review is required by reviewers with write access.";
+
+const STILL: (&str, &str) = ("Still in progress? ", "Convert to draft");
+
+fn counted(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        count => format!("{count} {noun}s"),
+    }
 }
 
 fn queued(method: MergeMethod) -> &'static str {

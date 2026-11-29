@@ -4,12 +4,12 @@ use std::path::PathBuf;
 
 use glean::model::{
     Activity, Branch, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, Label,
-    MergeMethod, Mergeability, Placement, PullRequest, Repository, Review, ReviewDecision,
-    ReviewState, Reviewer, Role, Standing, State, Thread,
+    MergeMethod, Mergeability, Placement, PullRequest, Readiness, Repository, Review,
+    ReviewDecision, ReviewState, Reviewer, Role, Standing, State, Thread,
 };
 use glean::page;
 use glean::page::Action;
-use glean::ui::{Colors, Conversation, Keys, Subject, Tab};
+use glean::ui::{Colors, Conversation, Keys, Landing, Subject, Tab};
 use hue::Rgb;
 use jiff::{SignedDuration, Timestamp};
 use ratatui::buffer::Buffer;
@@ -85,6 +85,8 @@ fn details() -> Details {
         state: None,
         auto_merge: None,
         auto_merge_allowed: false,
+        readiness: Readiness::Unknown,
+        can_bypass: false,
         body: "Moves highlighting off inkjet and onto lumis. Themes come from lumis too, so \
                `syntax-theme` names one of its built-ins.\n\nSQL goes: its grammar alone was a \
                third of the binary."
@@ -436,7 +438,12 @@ fn resolving_a_thread_shuts_it_to_one_line_at_once_and_opening_it_again_unfolds_
 #[test]
 fn the_reply_field_and_the_resolve_button_name_the_keys_that_press_them() {
     let mut page = loaded();
-    page.label(Keys { reply: "r".to_owned(), resolve: "R".to_owned(), merge: "M".to_owned() });
+    page.label(Keys {
+        reply: "r".to_owned(),
+        resolve: "R".to_owned(),
+        merge: "M".to_owned(),
+        bypass: "b".to_owned(),
+    });
     let drawn = screen(&mut page, 120, 52);
     let field = drawn.lines().find(|row| row.contains("Reply…")).expect("a reply field");
     let button = drawn.lines().find(|row| row.contains("Resolve conversation")).expect("a button");
@@ -486,7 +493,7 @@ fn standing_as(state: State, details: Details) -> Conversation {
     let repository = Repository { owner: "MSILycanthropy".to_owned(), name: "sift".to_owned() };
     let mut page =
         Conversation::new(repository, PullRequest { state, ..pull_request() }, Colors::default());
-    page.label(Keys { merge: "M".to_owned(), ..Keys::default() });
+    page.label(Keys { merge: "M".to_owned(), bypass: "b".to_owned(), ..Keys::default() });
     page.load(details);
 
     page
@@ -548,5 +555,100 @@ fn auto_merge_that_is_on_is_said_in_the_merge_box() {
     let mut page = standing_as(State::Open, queued);
     page.run(Action::Bottom);
 
-    assert!(screen(&mut page, 120, 60).contains("Auto-merge is on   squashed"));
+    let drawn = screen(&mut page, 120, 60);
+
+    assert!(drawn.contains("Auto-merge is on"));
+    assert!(drawn.contains("It will be merged squashed once its requirements are met."));
+    assert!(drawn.contains(" Disable auto-merge   M"));
+}
+
+fn blocked() -> Details {
+    Details {
+        readiness: Readiness::Blocked,
+        auto_merge_allowed: true,
+        merge_methods: vec![MergeMethod::Squash],
+        ..details()
+    }
+}
+
+fn awaiting_review(details: Details) -> Conversation {
+    let repository = Repository { owner: "MSILycanthropy".to_owned(), name: "sift".to_owned() };
+    let standing = Standing {
+        review_decision: Some(ReviewDecision::ReviewRequired),
+        ..pull_request().standing.expect("a standing")
+    };
+    let waiting = PullRequest { standing: Some(standing), ..pull_request() };
+    let mut page = Conversation::new(repository, waiting, Colors::default());
+    page.label(Keys { merge: "M".to_owned(), bypass: "b".to_owned(), ..Keys::default() });
+    page.load(details);
+    page.run(Action::Bottom);
+
+    page
+}
+
+#[test]
+fn a_blocked_pull_request_says_what_blocks_it_and_offers_auto_merge() {
+    let mut page = awaiting_review(blocked());
+    let drawn = screen(&mut page, 120, 60);
+
+    assert!(drawn.contains("Review required"));
+    assert!(drawn.contains("Merging is blocked"));
+    assert!(drawn.contains("An approving review is required by reviewers with write access."));
+    assert!(drawn.contains(" Enable auto-merge (squash)   M    Close pull request "));
+    assert!(drawn.contains("Still in progress? Convert to draft"));
+    assert!(!drawn.contains("bypass rules"));
+    assert_eq!(page.landing_as(), Landing::Queue);
+    assert!(!page.mergeable());
+}
+
+#[test]
+fn someone_who_may_bypass_the_rules_ticks_a_box_to_merge_anyway() {
+    let mut page = awaiting_review(Details { can_bypass: true, ..blocked() });
+    let waiting = screen(&mut page, 120, 60);
+    page.run(Action::Bypass);
+    let bypassing = screen(&mut page, 120, 60);
+
+    assert!(
+        waiting.contains("[ ] Merge without waiting for requirements to be met (bypass rules)")
+    );
+    assert!(waiting.contains(" Enable auto-merge (squash) "));
+    assert!(bypassing.contains("[x] Merge without waiting"));
+    assert!(bypassing.contains(" Bypass rules and merge (squash)   M"));
+    assert_eq!(page.landing_as(), Landing::Bypass);
+    assert!(page.mergeable());
+
+    page.run(Action::Bypass);
+
+    assert_eq!(page.landing_as(), Landing::Queue);
+}
+
+#[test]
+fn the_box_cannot_be_ticked_by_someone_the_rules_hold() {
+    let mut page = awaiting_review(blocked());
+    page.run(Action::Bypass);
+
+    assert_eq!(page.landing_as(), Landing::Queue);
+}
+
+#[test]
+fn a_click_ticks_the_bypass_box_and_another_asks_for_a_draft() {
+    let mut page = awaiting_review(Details { can_bypass: true, ..blocked() });
+    let _ = screen(&mut page, 120, 60);
+    let area = Rect::new(0, 0, 120, 60);
+    let mut buffer = Buffer::empty(area);
+    page.render(area, &mut buffer);
+    let place = |words: &str| {
+        (0..60).find_map(|y| {
+            let row: Vec<&str> = (0..120).map(|x| buffer[(x, y)].symbol()).collect();
+            let text = row.concat();
+            let before = text.find(words).map(|at| text[..at].chars().count())?;
+            Some((u16::try_from(before).expect("a column on screen"), y))
+        })
+    };
+    let (tick, ticked) = place("[ ] Merge without").expect("a bypass box");
+    let (draft, drafted) = place("Convert to draft").expect("a draft link");
+
+    assert_eq!(page.click(tick, ticked), Some(Action::Bypass));
+    assert_eq!(page.click(draft, drafted), Some(Action::Draft));
+    assert_eq!(page.click(draft - 3, drafted), None);
 }

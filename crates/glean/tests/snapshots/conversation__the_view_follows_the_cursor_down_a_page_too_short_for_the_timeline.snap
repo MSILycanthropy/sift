@@ -10,15 +10,15 @@ expression: "screen(&mut page, 120, 20)"
   │  Conversation 7 │   Commits 2     Checks 3     Files changed 12   +318 −204 ■■■■■
  ─╯                  ╰─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  ╰──────────────────────────────────────────────────────────────────────────────────╯  Reviewers
-  │                                                                                        bob
-   dave approved these changes  ·  1 hour ago                                             dave
-  │                                                                                        carol
-  ╭─  Merge ────────────────────────────────────────────────────────────────────────╮
-  │  Changes requested                                                              │  Assignees
-  │  Some checks haven't completed yet   1 in progress, 2 successful                │     alice
-  │  No conflicts with the base branch                                              │
-  ├──────────────────────────────────────────────────────────────────────────────────┤  Labels
-  │  Merge pull request       Close pull request                                     │    syntax
-  ╰──────────────────────────────────────────────────────────────────────────────────╯▐   breaking
-                                                                                      ▐
+  ╭─  Merge ────────────────────────────────────────────────────────────────────────╮  Reviewers
+  │   Changes requested                                                             │     bob
+  │    1 review requesting changes by reviewers with write access.                   │     dave
+  │     1 pending review                                                            │     carol
+  ├──────────────────────────────────────────────────────────────────────────────────┤
+  │   Some checks haven't completed yet                                             │  Assignees
+  │    1 in progress, 2 successful checks                                            │     alice
+  ├──────────────────────────────────────────────────────────────────────────────────┤
+  │   No conflicts with the base branch                                             │  Labels
+  │    Merging can be performed automatically.                                       │▐   syntax
+  ├──────────────────────────────────────────────────────────────────────────────────┤▐   breaking
+  │  Merge pull request       Close pull request                                     │

@@ -16,7 +16,7 @@ expression: "screen(&mut loaded(), 80, 30)"
   │ Moves highlighting off inkjet and onto lumis. Themes come from lumis     │▐
   │ too, so syntax-theme names one of its built-ins.                         │▐
   │                                                                          │▐
-  │ SQL goes: its grammar alone was a third of the binary.                   │▐
+  │ SQL goes: its grammar alone was a third of the binary.                   │
   ╰──────────────────────────────────────────────────────────────────────────╯
   │
    feat(sift)!: highlight with lumis                                a7d8430

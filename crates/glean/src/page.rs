@@ -23,6 +23,8 @@ pub enum Action {
     Approve,
     Delete,
     Merge,
+    Bypass,
+    Draft,
     Close,
     Files,
     Browse,
@@ -83,6 +85,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "submit-review" => A::Submit, "Approve or request changes", ["S"], hint: "review";
             "approve" => A::Approve, "Approve", ["A"];
             "merge" => A::Merge, "Merge, or change where the pull request stands", ["M"], hint: "merge";
+            "bypass-rules" => A::Bypass, "Merge without waiting for requirements, or wait again", ["b"];
+            "convert-to-draft" => A::Draft, "Convert to a draft", [];
             "close" => A::Close, "Close the pull request", [];
         }
     }?

@@ -13,8 +13,8 @@ pub use conversation::{
     Thread,
 };
 pub use pull_request::{
-    Branch, Counts, Details, Filter, Label, MergeMethod, Mergeability, PullRequest, ReviewDecision,
-    Standing, State, Verdict,
+    Branch, Counts, Details, Filter, Label, MergeMethod, Mergeability, PullRequest, Readiness,
+    ReviewDecision, Standing, State, Verdict,
 };
 pub use repository::Repository;
 

@@ -34,6 +34,18 @@ pub enum Mergeability {
     Conflicting,
 }
 
+/// What stands between a pull request and its base, as its forge sums it up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Readiness {
+    #[default]
+    Unknown,
+    Clean,
+    Blocked,
+    Behind,
+    Conflicting,
+    Unstable,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MergeMethod {
     #[default]
@@ -145,4 +157,6 @@ pub struct Details {
     pub state: Option<State>,
     pub auto_merge: Option<MergeMethod>,
     pub auto_merge_allowed: bool,
+    pub readiness: Readiness,
+    pub can_bypass: bool,
 }

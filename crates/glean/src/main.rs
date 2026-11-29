@@ -14,13 +14,13 @@ use glean::diff;
 use glean::frame::{self, Action};
 use glean::github::{Client, Page};
 use glean::model::{
-    Counts, Details, Filter, MergeMethod, Mergeability, PullRequest, Repository, Standing, State,
-    Verdict,
+    Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, State, Verdict,
 };
 use glean::page;
 use glean::requests::{Request, Requests};
 use glean::ui::{
-    Asked, Colors, Composer, Conversation, Heading, Keys, Listing, Reviewing, Subject, Tab, Written,
+    Asked, Colors, Composer, Conversation, Heading, Keys, Landing, Listing, Reviewing, Subject,
+    Tab, Written,
 };
 use hints::Footer;
 use host::{Event, Session};
@@ -786,10 +786,7 @@ impl Screen {
             MergeMethod::Squash => "squash",
             MergeMethod::Rebase => "rebase",
         };
-        let conflicting = pull_request
-            .standing
-            .as_ref()
-            .is_some_and(|standing| standing.mergeability == Mergeability::Conflicting);
+        let (landing, mergeable) = (page.conversation.landing_as(), page.conversation.mergeable());
         let mut entries = Vec::new();
         match pull_request.state {
             State::Merged => {
@@ -803,20 +800,32 @@ impl Screen {
                 entries.push(Entry::new(Choice::Do(Write::Draft(false)), "Ready for review"));
             }
             State::Open => {
+                let now = match landing {
+                    Landing::Bypass => "Bypass rules and merge",
+                    _ => "Merge now",
+                };
                 let methods = details.merge_methods.iter().copied();
-                for method in methods.clone().filter(|_| !conflicting) {
-                    let label = format!("Merge now: {}", named(method));
-                    entries.push(Entry::new(Choice::Do(Write::Merge(method)), label));
-                }
-                if details.auto_merge.is_some() {
-                    let off = Choice::Do(Write::Automerge(None));
-                    entries.push(Entry::new(off, "Turn auto-merge off"));
-                } else if details.auto_merge_allowed {
-                    for method in methods {
-                        let label = format!("Auto-merge when ready: {}", named(method));
-                        let on = Choice::Do(Write::Automerge(Some(method)));
-                        entries.push(Entry::new(on, label));
-                    }
+                let merges = methods.clone().filter(|_| mergeable).map(|method| {
+                    let label = format!("{now}: {}", named(method));
+                    Entry::new(Choice::Do(Write::Merge(method)), label)
+                });
+                let queues: Vec<_> = if details.auto_merge.is_some() {
+                    vec![Entry::new(Choice::Do(Write::Automerge(None)), "Turn auto-merge off")]
+                } else {
+                    methods
+                        .filter(|_| details.auto_merge_allowed)
+                        .map(|method| {
+                            let label = format!("Auto-merge when ready: {}", named(method));
+                            Entry::new(Choice::Do(Write::Automerge(Some(method))), label)
+                        })
+                        .collect()
+                };
+                if landing == Landing::Unqueue {
+                    entries.extend(queues);
+                    entries.extend(merges);
+                } else {
+                    entries.extend(merges);
+                    entries.extend(queues);
                 }
                 entries.push(Entry::new(Choice::Do(Write::Draft(true)), "Convert to draft"));
             }
@@ -898,6 +907,7 @@ impl Screen {
             reply: page::key(&self.paging, "reply"),
             resolve: page::key(&self.paging, "resolve-thread"),
             merge: page::key(&self.paging, "merge"),
+            bypass: page::key(&self.paging, "bypass-rules"),
         });
         self.page = Some(Viewing {
             conversation,
@@ -1015,6 +1025,9 @@ impl Screen {
             }
             Some(page::Action::Approve) => self.write_on(Subject::Review(Verdict::Approve)),
             Some(page::Action::Merge) => self.land(),
+            Some(page::Action::Draft) => {
+                self.confirm("draft", "Yes, convert it to a draft", Write::Draft(true));
+            }
             Some(page::Action::Close) => {
                 self.confirm("close", "Yes, close it", Write::Close(true));
             }
