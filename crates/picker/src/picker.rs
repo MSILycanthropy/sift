@@ -1,5 +1,6 @@
 //! The overlay: what has been typed, and the entries that match it.
 
+use editor::Editor;
 use hints::{Footer, Hint};
 use keys::{Key, Keymap, Pending, Pressed, keymap};
 use ratatui::buffer::Buffer;
@@ -41,7 +42,7 @@ pub struct Picker<T> {
     leading: Vec<Entry<T>>,
     needle: Option<String>,
     ranked: Vec<usize>,
-    query: String,
+    query: Editor,
     selected: usize,
     open: bool,
     controls: Keymap<Action>,
@@ -63,7 +64,11 @@ impl<T> Picker<T> {
             leading: Vec::new(),
             needle: None,
             ranked: Vec::new(),
-            query: String::new(),
+            query: Editor::line(editor::Styles {
+                base: styles.base,
+                cursor: styles.base.add_modifier(Modifier::REVERSED),
+                selection: styles.selected,
+            }),
             selected: 0,
             open: false,
             controls: controls(),
@@ -92,7 +97,7 @@ impl<T> Picker<T> {
     }
 
     pub fn query(&self) -> &str {
-        &self.query
+        &self.query.lines()[0]
     }
 
     pub fn entries(&self) -> &[Entry<T>] {
@@ -125,17 +130,9 @@ impl<T> Picker<T> {
         if !self.open {
             return Outcome::Nothing;
         }
-        let plain = !key.modifiers().intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
-        match key.code() {
-            KeyCode::Char(character) if plain => {
-                self.query.push(character);
-                return self.typed();
-            }
-            KeyCode::Backspace if plain => {
-                self.query.pop();
-                return self.typed();
-            }
-            _ => {}
+        let held = key.modifiers().intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        if matches!(key.code(), KeyCode::Char(_)) && !held {
+            return if self.query.key(key) { self.typed() } else { Outcome::Nothing };
         }
 
         match self.controls.press(&mut self.pending, key, &[]) {
@@ -153,6 +150,7 @@ impl<T> Picker<T> {
                 self.selected = (self.selected + 1).min(last.saturating_sub(1));
                 Outcome::Nothing
             }
+            Pressed::Nothing if self.query.key(key) => self.typed(),
             Pressed::Pending | Pressed::Nothing => Outcome::Nothing,
         }
     }
@@ -171,13 +169,13 @@ impl<T> Picker<T> {
     }
 
     fn rank(&mut self) {
-        let needle = self.needle.as_deref().unwrap_or(&self.query);
+        let needle = self.needle.as_deref().unwrap_or(&self.query.lines()[0]);
         self.ranked = ranked(needle, &self.entries);
         self.selected = 0;
     }
 
     fn choose(&mut self) -> Outcome<T> {
-        let query = std::mem::take(&mut self.query);
+        let query = self.query.text();
         let leading = self.leading.len();
         let target = if self.selected < leading {
             Some(self.leading.swap_remove(self.selected).target)
@@ -238,11 +236,7 @@ impl<T> Widget for &Picker<T> {
             self.styles.muted,
         );
         let typed = popup.x + 1 + inner;
-        let (cursor, _) =
-            buffer.set_stringn(x, popup.y, &self.query, usize::from(typed.saturating_sub(x)), base);
-        if cursor < typed {
-            buffer.set_string(cursor, popup.y, " ", base.add_modifier(Modifier::REVERSED));
-        }
+        self.query.render(Rect::new(x, popup.y, typed.saturating_sub(x), 1), buffer);
 
         let room = usize::from(popup.height.saturating_sub(1));
         let first = (self.selected + 1).saturating_sub(room);

@@ -320,3 +320,27 @@ fn the_picker_opens_over_the_area_it_is_given_not_the_whole_screen() {
 
     insta::assert_snapshot!(out);
 }
+
+#[test]
+fn the_query_is_edited_where_its_cursor_is() {
+    let mut picker = opened();
+    typed(&mut picker, "bue");
+    picker.key(key("←"));
+    let moved = picker.key(key("←"));
+    typed(&mut picker, "l");
+
+    assert_eq!(moved, Outcome::Nothing);
+    assert_eq!(picker.query(), "blue");
+    assert_eq!(labels(&picker), ["Blue in Green", "jazz/Blue Train"]);
+}
+
+#[test]
+fn a_whole_word_of_the_query_can_be_deleted() {
+    let mut picker = opened();
+    typed(&mut picker, "so");
+    picker.key(key("Space"));
+    typed(&mut picker, "what");
+
+    assert_eq!(picker.key(key("C-w")), Outcome::Typed);
+    assert_eq!(picker.query(), "so ");
+}
