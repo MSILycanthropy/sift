@@ -1,0 +1,32 @@
+[
+  {
+    "sha": "aaaa000000000000000000000000000000000000",
+    "created": "2026-07-01T09:55:00+02:00",
+    "commit": {
+      "message": "Wrap at words\n\nNot at characters.\n",
+      "author": {
+        "name": "Grace H",
+        "email": "g@example.org",
+        "date": "2026-07-01T09:55:00+02:00"
+      }
+    },
+    "author": {
+      "id": 1,
+      "login": "grace",
+      "full_name": ""
+    }
+  },
+  {
+    "sha": "3333333333333333333333333333333333333333",
+    "created": "2026-07-03T07:59:00Z",
+    "commit": {
+      "message": "Keep the cursor in view\n",
+      "author": {
+        "name": "Grace H",
+        "email": "g@example.org",
+        "date": "2026-07-03T07:59:00Z"
+      }
+    },
+    "author": null
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "state": "failure",
+  "sha": "3333333333333333333333333333333333333333",
+  "total_count": 3,
+  "statuses": [
+    {
+      "id": 1,
+      "status": "success",
+      "target_url": "https://ci.example/1",
+      "description": "",
+      "context": "build"
+    },
+    {
+      "id": 2,
+      "status": "failure",
+      "target_url": "https://ci.example/2",
+      "description": "",
+      "context": "test"
+    },
+    {
+      "id": 3,
+      "status": "pending",
+      "target_url": "",
+      "description": "",
+      "context": "lint"
+    }
+  ]
+}

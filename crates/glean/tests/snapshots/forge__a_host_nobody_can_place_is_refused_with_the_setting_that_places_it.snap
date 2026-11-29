@@ -1,0 +1,5 @@
+---
+source: crates/glean/tests/forge.rs
+expression: refused.to_string()
+---
+Glean cannot tell what forge forge.invalid is: if it runs Forgejo, add "forge.invalid" = "forgejo" under [forges] in config.toml

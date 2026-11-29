@@ -1,0 +1,232 @@
+---
+source: crates/glean/tests/forgejo.rs
+expression: details
+---
+Details {
+    body: "Wraps at words.\n\nCloses #3.",
+    role: None,
+    pending: Some(
+        "44",
+    ),
+    timeline: [
+        Commit(
+            Commit {
+                id: "aaaa000000000000000000000000000000000000",
+                headline: "Wrap at words",
+                author: "grace",
+                created: 2026-07-01T07:55:00Z,
+                checks: None,
+            },
+        ),
+        Change(
+            Change {
+                actor: "grace",
+                at: 2026-07-01T08:30:00Z,
+                kind: ReadyForReview,
+            },
+        ),
+        Change(
+            Change {
+                actor: "grace",
+                at: 2026-07-01T08:31:00Z,
+                kind: ReviewRequested {
+                    reviewer: "linus",
+                },
+            },
+        ),
+        Comment(
+            Comment {
+                id: "5",
+                author: "ada",
+                role: None,
+                body: "Nice, I'll look today.",
+                created: 2026-07-01T09:00:00Z,
+                edited: true,
+                pending: false,
+            },
+        ),
+        Review(
+            Review {
+                id: "40",
+                author: "ada",
+                state: ChangesRequested,
+                body: "The cursor ends up in the wrong place.",
+                submitted: Some(
+                    2026-07-02T10:00:00Z,
+                ),
+            },
+        ),
+        Commit(
+            Commit {
+                id: "3333333333333333333333333333333333333333",
+                headline: "Keep the cursor in view",
+                author: "Grace H",
+                created: 2026-07-03T07:59:00Z,
+                checks: None,
+            },
+        ),
+        Change(
+            Change {
+                actor: "grace",
+                at: 2026-07-03T08:00:00Z,
+                kind: ForcePushed,
+            },
+        ),
+        Change(
+            Change {
+                actor: "grace",
+                at: 2026-07-03T08:10:00Z,
+                kind: Retitled {
+                    from: "Wrap long lines",
+                    to: "Wrap long lines at words",
+                },
+            },
+        ),
+        Review(
+            Review {
+                id: "41",
+                author: "grace",
+                state: Commented,
+                body: "",
+                submitted: Some(
+                    2026-07-03T09:00:00Z,
+                ),
+            },
+        ),
+        Review(
+            Review {
+                id: "42",
+                author: "ada",
+                state: Approved,
+                body: "",
+                submitted: Some(
+                    2026-07-04T12:00:00Z,
+                ),
+            },
+        ),
+        Change(
+            Change {
+                actor: "grace",
+                at: 2026-07-07T08:00:00Z,
+                kind: Closed,
+            },
+        ),
+        Change(
+            Change {
+                actor: "grace",
+                at: 2026-07-07T08:01:00Z,
+                kind: Reopened,
+            },
+        ),
+    ],
+    threads: [
+        Thread {
+            id: "400",
+            review: Some(
+                "40",
+            ),
+            path: "src/wrap.rs",
+            placement: Lines {
+                side: New,
+                lines: 11..=11,
+            },
+            excerpt: "@@ -10,3 +10,4 @@ fn wrap() {\n     let width = area.width;\n+    let cursor = width;\n",
+            comments: [
+                Comment {
+                    id: "400",
+                    author: "ada",
+                    role: None,
+                    body: "Is this off by one?",
+                    created: 2026-07-02T10:00:00Z,
+                    edited: false,
+                    pending: false,
+                },
+                Comment {
+                    id: "410",
+                    author: "grace",
+                    role: None,
+                    body: "It was. Fixed.",
+                    created: 2026-07-03T09:00:00Z,
+                    edited: true,
+                    pending: false,
+                },
+            ],
+            resolved: true,
+        },
+        Thread {
+            id: "440",
+            review: Some(
+                "44",
+            ),
+            path: "src/lines.rs",
+            placement: Lines {
+                side: Old,
+                lines: 8..=8,
+            },
+            excerpt: "@@ -8,1 +8,0 @@\n-    old();\n",
+            comments: [
+                Comment {
+                    id: "440",
+                    author: "ethan",
+                    role: None,
+                    body: "Why was this removed?",
+                    created: 2026-07-06T09:00:00Z,
+                    edited: false,
+                    pending: true,
+                },
+            ],
+            resolved: false,
+        },
+    ],
+    reviewers: [
+        Reviewer {
+            login: "ada",
+            state: Some(
+                Approved,
+            ),
+        },
+        Reviewer {
+            login: "linus",
+            state: None,
+        },
+    ],
+    assignees: [
+        "ada",
+    ],
+    participants: [
+        "grace",
+        "ada",
+    ],
+    checks: [
+        Check {
+            name: "build",
+            state: Passed,
+            url: Some(
+                "https://ci.example/1",
+            ),
+        },
+        Check {
+            name: "test",
+            state: Failed,
+            url: Some(
+                "https://ci.example/2",
+            ),
+        },
+        Check {
+            name: "lint",
+            state: Pending,
+            url: None,
+        },
+    ],
+    merge_methods: [
+        Merge,
+        Squash,
+    ],
+    state: Some(
+        Open,
+    ),
+    auto_merge: None,
+    auto_merge_allowed: false,
+    readiness: Clean,
+    can_bypass: false,
+}

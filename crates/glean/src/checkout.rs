@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use sift::git::{Comparison, Content, FileChange, Snapshot};
 
-use crate::model::{PullRequest, Repository};
+use crate::model::{PullRequest, Remote, Repository};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -44,8 +44,8 @@ impl Checkout {
             directory: directory.to_path_buf(),
             repository: repository.clone(),
         };
-        let cloned = Repository::of(directory).map_err(|_| unrelated())?;
-        if cloned != *repository {
+        let cloned = Remote::of(directory).map_err(|_| unrelated())?;
+        if cloned.repository != *repository {
             return Err(unrelated());
         }
         let root = sift::git::Repository::discover(directory)?.workdir().to_path_buf();

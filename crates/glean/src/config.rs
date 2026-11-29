@@ -1,16 +1,19 @@
 //! What a person sets for Glean, and for the Sift diff inside it, from `config.toml` or a flag.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use keys::Rebindings;
 use serde::{Deserialize, Serialize};
 
+use crate::forge::Kind;
 use crate::model::Filter;
 
 const REFRESH: usize = 60;
 
 /// Glean's `config.toml`: its own settings at the top, Sift's under
-/// `[diff]` as Sift's own file holds them, and the keys of both under `[keys]`.
+/// `[diff]` as Sift's own file holds them, the keys of both under `[keys]`, and
+/// which forge a host runs under `[forges]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, clap::Args)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 #[group(id = "glean")]
@@ -30,6 +33,9 @@ pub struct Config {
     #[arg(skip)]
     #[serde(skip_serializing_if = "Rebindings::is_empty")]
     pub keys: Rebindings,
+    #[arg(skip)]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub forges: BTreeMap<String, Kind>,
 }
 
 impl Config {

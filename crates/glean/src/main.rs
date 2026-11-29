@@ -14,9 +14,8 @@ use glean::config::Config;
 use glean::diff;
 use glean::forge::{Feature, Features, Forge, Page};
 use glean::frame::{self, Action};
-use glean::github::Client;
 use glean::model::{
-    Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, State, Verdict,
+    Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository, Standing, State, Verdict,
 };
 use glean::page;
 use glean::requests::{Request, Requests};
@@ -62,7 +61,7 @@ enum Error {
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Pull requests for the GitHub repository you're in.")]
+#[command(version, about = "Pull requests for the repository you're in.")]
 struct Arguments {
     #[arg(
         value_name = "OWNER/NAME",
@@ -150,12 +149,13 @@ fn list(arguments: Arguments) -> Result<()> {
     let paging = page::keymap()?.rebound(&config.keys)?;
     config.keys.unknown(keymap.names().chain(reviewing.names()).chain(paging.names()))?;
     let directory = std::env::current_dir()?;
-    let repository = match arguments.repository {
-        Some(repository) => repository,
-        None => Repository::of(&directory)?,
+    let remote = match arguments.repository {
+        Some(repository) => Remote::on_github(repository),
+        None => Remote::of(&directory)?,
     };
+    let forge = glean::forge::connect(&remote, &config.forges)?;
+    let repository = remote.repository;
     let checkout = Checkout::of(&directory, &repository).map_err(|error| error.to_string());
-    let forge: Arc<dyn Forge> = Arc::new(Client::signed_in().map_err(glean::forge::Error::from)?);
     let features = forge.features();
     let filter = config.filter.unwrap_or_default().into();
     let scheme = config.diff.theme.unwrap_or_default();

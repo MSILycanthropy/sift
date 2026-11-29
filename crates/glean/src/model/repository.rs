@@ -16,16 +16,42 @@ pub struct Repository {
     pub name: String,
 }
 
-impl Repository {
+/// Where a repository's pull requests live: the host of its forge, and the
+/// repository there.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Remote {
+    pub host: String,
+    pub repository: Repository,
+}
+
+impl Remote {
+    pub const GITHUB: &str = "github.com";
+
+    pub fn on_github(repository: Repository) -> Self {
+        Self { host: Self::GITHUB.to_owned(), repository }
+    }
+
     pub fn parse(url: &str) -> Option<Self> {
         let url = url.trim();
-        let path = ["git@github.com:", "ssh://git@github.com/", "https://github.com/"]
-            .iter()
-            .find_map(|prefix| url.strip_prefix(prefix))?;
+        let (address, path, web) = if let Some((scheme, rest)) = url.split_once("://") {
+            let (address, path) = rest.split_once('/')?;
+            (address, path, matches!(scheme, "https" | "http"))
+        } else {
+            let (address, path) = url.split_once(':')?;
+            (address, path, false)
+        };
+        let host = address.rsplit_once('@').map_or(address, |(_, host)| host);
+        let host = if web { host } else { host.split_once(':').map_or(host, |(host, _)| host) };
+        let named = |character: char| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '.' | ':')
+        };
+        if host.is_empty() || !host.chars().all(named) {
+            return None;
+        }
         let path = path.trim_end_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
 
-        path.parse().ok()
+        Some(Self { host: host.to_ascii_lowercase(), repository: path.parse().ok()? })
     }
 
     pub fn of(directory: &Path) -> Result<Self> {
@@ -36,12 +62,12 @@ impl Repository {
 
         for remote in REMOTES {
             let url = git(directory, &["remote", "get-url", remote])?;
-            if let Some(repository) = url.as_deref().and_then(Self::parse) {
-                return Ok(repository);
+            if let Some(found) = url.as_deref().and_then(Self::parse) {
+                return Ok(found);
             }
         }
 
-        Err(Error::NoGitHubRemote)
+        Err(Error::NoRemote)
     }
 }
 

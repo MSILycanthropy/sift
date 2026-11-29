@@ -16,7 +16,7 @@ pub use pull_request::{
     Branch, Counts, Details, Filter, Label, MergeMethod, Mergeability, PullRequest, Readiness,
     ReviewDecision, Standing, State, Verdict,
 };
-pub use repository::Repository;
+pub use repository::{Remote, Repository};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,8 +24,8 @@ pub enum Error {
     NotARepository(PathBuf),
     #[error("not a repository name, which looks like owner/name: {0}")]
     NotARepositoryName(String),
-    #[error("no GitHub remote named upstream or origin")]
-    NoGitHubRemote,
+    #[error("no remote named upstream or origin that leads to a forge")]
+    NoRemote,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

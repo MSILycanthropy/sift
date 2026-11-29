@@ -1,12 +1,16 @@
-//! That Glean finds the GitHub repository behind a git repository's remotes.
+//! That Glean finds the forge and the repository behind a git repository's remotes.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use glean::model::{Error, Repository};
+use glean::model::{Error, Remote, Repository};
 
 fn named(owner: &str, name: &str) -> Repository {
     Repository { owner: owner.to_owned(), name: name.to_owned() }
+}
+
+fn hosted(host: &str, owner: &str, name: &str) -> Remote {
+    Remote { host: host.to_owned(), repository: named(owner, name) }
 }
 
 fn scratch(test: &str, remotes: &[(&str, &str)]) -> PathBuf {
@@ -37,31 +41,38 @@ fn ssh_https_and_scheme_ssh_urls_all_name_the_same_repository() {
         "https://github.com/MSILycanthropy/sift.git",
         "https://github.com/MSILycanthropy/sift/",
         "https://github.com/MSILycanthropy/sift\n",
+        "https://GitHub.com/MSILycanthropy/sift",
     ] {
-        assert_eq!(Repository::parse(url), Some(named("MSILycanthropy", "sift")), "{url}");
+        let found = Remote::parse(url);
+        assert_eq!(found, Some(Remote::on_github(named("MSILycanthropy", "sift"))), "{url}");
     }
 }
 
 #[test]
-fn a_url_that_is_not_on_github_names_no_repository() {
+fn a_url_on_another_forge_names_its_host() {
+    for (url, host) in [
+        ("git@gitlab.com:someone/project.git", "gitlab.com"),
+        ("https://codeberg.org/someone/project", "codeberg.org"),
+        ("ssh://git@codeberg.org/someone/project.git", "codeberg.org"),
+        ("ssh://git@git.example.org:2222/someone/project.git", "git.example.org"),
+        ("https://git.example.org:3000/someone/project.git", "git.example.org:3000"),
+        ("https://someone:secret@git.example.org/someone/project", "git.example.org"),
+    ] {
+        assert_eq!(Remote::parse(url), Some(hosted(host, "someone", "project")), "{url}");
+    }
+}
+
+#[test]
+fn a_url_without_a_host_and_both_an_owner_and_a_name_names_no_repository() {
     for url in [
-        "git@gitlab.com:someone/project.git",
-        "https://codeberg.org/someone/project",
         "/srv/git/project.git",
-    ] {
-        assert_eq!(Repository::parse(url), None, "{url}");
-    }
-}
-
-#[test]
-fn a_url_without_both_an_owner_and_a_name_names_no_repository() {
-    for url in [
         "https://github.com/",
         "https://github.com/someone",
         "https://github.com//project",
         "https://github.com/someone/project/tree/main",
+        "https:///someone/project",
     ] {
-        assert_eq!(Repository::parse(url), None, "{url}");
+        assert_eq!(Remote::parse(url), None, "{url}");
     }
 }
 
@@ -79,19 +90,19 @@ fn in_a_fork_the_upstream_remote_wins_over_origin() {
             ("upstream", "git@github.com:MSILycanthropy/sift.git"),
         ],
     );
-    let found = Repository::of(&directory).ok();
-    assert_eq!(found, Some(named("MSILycanthropy", "sift")));
+    let found = Remote::of(&directory).ok();
+    assert_eq!(found, Some(Remote::on_github(named("MSILycanthropy", "sift"))));
 }
 
 #[test]
 fn without_an_upstream_the_origin_remote_is_used() {
     let directory = scratch("origin", &[("origin", "https://github.com/someone/project.git")]);
-    let found = Repository::of(&directory).ok();
-    assert_eq!(found, Some(named("someone", "project")));
+    let found = Remote::of(&directory).ok();
+    assert_eq!(found, Some(Remote::on_github(named("someone", "project"))));
 }
 
 #[test]
-fn an_upstream_off_github_falls_back_to_a_github_origin() {
+fn an_upstream_on_another_forge_still_wins_over_origin() {
     let directory = scratch(
         "mirror",
         &[
@@ -99,21 +110,31 @@ fn an_upstream_off_github_falls_back_to_a_github_origin() {
             ("origin", "git@github.com:someone/project.git"),
         ],
     );
-    let found = Repository::of(&directory).ok();
-    assert_eq!(found, Some(named("someone", "project")));
+    let found = Remote::of(&directory).ok();
+    assert_eq!(found, Some(hosted("codeberg.org", "someone", "project")));
 }
 
 #[test]
-fn a_repository_with_no_github_remote_says_so() {
+fn an_upstream_that_is_no_forge_url_falls_back_to_origin() {
+    let directory = scratch(
+        "local",
+        &[("upstream", "/srv/git/project.git"), ("origin", "git@github.com:someone/project.git")],
+    );
+    let found = Remote::of(&directory).ok();
+    assert_eq!(found, Some(Remote::on_github(named("someone", "project"))));
+}
+
+#[test]
+fn a_repository_with_no_remote_says_so() {
     let directory = scratch("bare", &[]);
-    assert!(matches!(Repository::of(&directory), Err(Error::NoGitHubRemote)));
+    assert!(matches!(Remote::of(&directory), Err(Error::NoRemote)));
 }
 
 #[test]
 fn a_directory_outside_any_repository_says_so() {
     let directory = std::env::temp_dir().join(format!("glean-{}-outside", std::process::id()));
     std::fs::create_dir_all(&directory).expect("a scratch directory can be made");
-    assert!(matches!(Repository::of(&directory), Err(Error::NotARepository(_))));
+    assert!(matches!(Remote::of(&directory), Err(Error::NotARepository(_))));
 }
 
 #[test]

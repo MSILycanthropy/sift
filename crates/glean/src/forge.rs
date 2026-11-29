@@ -1,25 +1,69 @@
 //! What Glean asks of any forge that hosts pull requests, and what a forge says it can do.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
+use serde::{Deserialize, Serialize};
 use sift::diff::Side;
 
-use crate::github;
 use crate::model::{
-    Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict,
+    Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository, Standing, Verdict,
 };
+use crate::{forgejo, github};
+
+const CODEBERG: &str = "codeberg.org";
 
 /// What went wrong asking a forge for something, in that forge's own words.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
     GitHub(#[from] github::Error),
+    #[error(transparent)]
+    Forgejo(#[from] forgejo::Error),
+    #[error(
+        "Glean cannot tell what forge {0} is: if it runs Forgejo, add \"{0}\" = \"forgejo\" under [forges] in config.toml"
+    )]
+    Unknown(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Which forge a host runs, as `[forges]` in `config.toml` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    GitHub,
+    Forgejo,
+}
+
+impl Kind {
+    pub fn of(host: &str, chosen: &BTreeMap<String, Self>) -> Option<Self> {
+        let known = match host {
+            Remote::GITHUB => Some(Self::GitHub),
+            CODEBERG => Some(Self::Forgejo),
+            _ => None,
+        };
+
+        chosen.get(host).copied().or(known)
+    }
+}
+
+pub fn connect(remote: &Remote, chosen: &BTreeMap<String, Kind>) -> Result<Arc<dyn Forge>> {
+    let address = format!("https://{}", remote.host);
+    let kind = match Kind::of(&remote.host, chosen) {
+        Some(kind) => kind,
+        None if forgejo::Client::answers(&address) => Kind::Forgejo,
+        None => return Err(Error::Unknown(remote.host.clone())),
+    };
+
+    Ok(match kind {
+        Kind::GitHub => Arc::new(github::Client::signed_in()?),
+        Kind::Forgejo => Arc::new(forgejo::Client::signed_in(&address)?),
+    })
+}
 
 /// Where the next page of a listing starts, in whatever form the forge that
 /// made it reads back.

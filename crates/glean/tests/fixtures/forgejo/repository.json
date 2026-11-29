@@ -1,0 +1,8 @@
+{
+  "id": 1,
+  "full_name": "tools/kit",
+  "allow_merge_commits": true,
+  "allow_rebase": false,
+  "allow_squash_merge": true,
+  "default_merge_style": "squash"
+}

@@ -1,0 +1,3 @@
+[forges]
+"git.example.org" = "forgejo"
+"codeberg.org" = "github"
