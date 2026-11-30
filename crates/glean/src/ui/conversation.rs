@@ -54,12 +54,22 @@ enum Progress {
 /// say what they are to it. A review's threads follow it as entries of their own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Post {
+    comment: Option<String>,
     author: String,
     did: &'static str,
     at: Option<Timestamp>,
     state: Option<ReviewState>,
     body: String,
     tags: Vec<&'static str>,
+}
+
+/// A comment of the viewer's own, as changing or deleting it needs it: what
+/// the forge knows it by, whether it sits in a thread, and what it says now.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Own {
+    pub id: String,
+    pub threaded: bool,
+    pub body: String,
 }
 
 /// The keys the page's buttons name beside them.
@@ -114,6 +124,7 @@ pub struct Conversation {
     folded: Vec<bool>,
     resolved: bool,
     cursor: usize,
+    said: usize,
     top: usize,
     follow: bool,
     starts: Vec<usize>,
@@ -146,6 +157,7 @@ impl Conversation {
             folded: Vec::new(),
             resolved: true,
             cursor: 0,
+            said: 0,
             top: 0,
             follow: true,
             starts: Vec::new(),
@@ -183,6 +195,7 @@ impl Conversation {
         self.entries = self.arranged(&details);
         self.folded.resize(self.entries.len(), false);
         self.cursor = self.cursor.min(self.entries.len().saturating_sub(1));
+        self.said = self.said.min(self.speaking().unwrap_or(1).saturating_sub(1));
         if let Some(state) = details.state {
             self.pull_request.state = state;
         }
@@ -239,14 +252,29 @@ impl Conversation {
         let page = self.height.saturating_sub(2).max(1);
         let furthest = self.drawn.saturating_sub(self.height);
         match action {
-            Action::Next if end > self.top + self.height => {
+            Action::Next if self.speaking().is_some_and(|said| self.said + 1 < said) => {
+                self.said += 1;
+                self.follow = true;
+            }
+            Action::Next if self.speaking().is_none() && end > self.top + self.height => {
                 self.top = (self.top + page).min(end.saturating_sub(self.height));
             }
-            Action::Next => self.go(self.cursor + 1),
-            Action::Previous if start < self.top => {
+            Action::Next => {
+                let next = (self.cursor + 1..self.entries.len()).find(|entry| self.stops(*entry));
+                self.go(next.unwrap_or(self.cursor));
+            }
+            Action::Previous if self.speaking().is_some() && self.said > 0 => {
+                self.said -= 1;
+                self.follow = true;
+            }
+            Action::Previous if self.speaking().is_none() && start < self.top => {
                 self.top = self.top.saturating_sub(page).max(start);
             }
-            Action::Previous => self.go(self.cursor.saturating_sub(1)),
+            Action::Previous => {
+                let before = (0..self.cursor).rev().find(|entry| self.stops(*entry));
+                self.go(before.unwrap_or(self.cursor));
+                self.said = self.speaking().unwrap_or(1).saturating_sub(1);
+            }
             Action::HalfPageDown => self.scroll((self.top + self.height / 2).min(furthest)),
             Action::HalfPageUp => self.scroll(self.top.saturating_sub(self.height / 2)),
             Action::PageDown => self.scroll((self.top + page).min(furthest)),
@@ -276,6 +304,7 @@ impl Conversation {
             | Action::Draft
             | Action::Close
             | Action::Delete
+            | Action::Edit
             | Action::Files
             | Action::Commits
             | Action::Checks
@@ -299,13 +328,39 @@ impl Conversation {
 
     fn go(&mut self, entry: usize) {
         self.cursor = entry.min(self.entries.len().saturating_sub(1));
+        self.said = 0;
         self.follow = true;
     }
 
     fn scroll(&mut self, top: usize) {
         self.top = top;
-        self.cursor = self.starts.iter().position(|start| *start >= top).unwrap_or(self.cursor);
+        let under = (0..self.entries.len()).find(|entry| {
+            self.stops(*entry) && self.starts.get(*entry).is_some_and(|at| *at >= top)
+        });
+        self.cursor = under.unwrap_or(self.cursor);
+        self.said = 0;
         self.follow = false;
+    }
+
+    fn stops(&self, entry: usize) -> bool {
+        match self.entries.get(entry) {
+            Some(Entry::Post(post)) => post.state.is_none() || !post.body.trim().is_empty(),
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    fn open(&self, entry: usize, thread: &Thread) -> bool {
+        let folded = self.folded.get(entry).copied().unwrap_or(false);
+
+        folded == (thread.resolved && !self.resolved)
+    }
+
+    fn speaking(&self) -> Option<usize> {
+        match self.entries.get(self.cursor)? {
+            Entry::Thread(thread) if self.open(self.cursor, thread) => Some(thread.comments.len()),
+            _ => None,
+        }
     }
 
     fn span(&self, entry: usize) -> (usize, usize) {
@@ -317,6 +372,7 @@ impl Conversation {
 
     fn arranged(&self, details: &Details) -> Vec<Entry> {
         let opening = Post {
+            comment: None,
             author: self.pull_request.author.clone(),
             did: "opened this",
             at: Some(self.pull_request.created),
@@ -331,6 +387,7 @@ impl Conversation {
                 Activity::Comment(comment) => {
                     let author = comment.author == self.pull_request.author;
                     entries.push(Entry::Post(Post {
+                        comment: Some(comment.id.clone()),
                         author: comment.author.clone(),
                         did: "commented",
                         at: Some(comment.created),
@@ -359,6 +416,7 @@ impl Conversation {
                         }),
                         (false, state) => {
                             entries.push(Entry::Post(Post {
+                                comment: None,
                                 author: review.author.clone(),
                                 did: reviewed(state),
                                 at: review.submitted,
@@ -376,6 +434,7 @@ impl Conversation {
             let known = thread.review.as_deref().is_some_and(|review| placed.contains(&review));
             if let (false, Some(first)) = (known, thread.comments.first()) {
                 entries.push(Entry::Post(Post {
+                    comment: None,
                     author: first.author.clone(),
                     did: reviewed(ReviewState::Commented),
                     at: Some(first.created),
@@ -551,8 +610,26 @@ impl Conversation {
         waiting(&self.details.threads)
     }
 
-    pub fn deletable(&self) -> Option<&str> {
-        mine(self.thread()?, self.viewer.as_deref())
+    /// The comment under the cursor, if the viewer wrote it: a comment on
+    /// the timeline, or the one the cursor is on in a thread.
+    pub fn own(&self) -> Option<Own> {
+        match self.entries.get(self.cursor)? {
+            Entry::Post(post) if Some(&post.author) == self.viewer.as_ref() => {
+                Some(Own { id: post.comment.clone()?, threaded: false, body: post.body.clone() })
+            }
+            Entry::Thread(thread) if self.open(self.cursor, thread) => {
+                let comment = thread.comments.get(self.said)?;
+                let theirs = Some(&comment.author) == self.viewer.as_ref();
+
+                theirs.then(|| Own {
+                    id: comment.id.clone(),
+                    threaded: true,
+                    body: comment.body.clone(),
+                })
+            }
+            Entry::Thread(thread) => mine(thread, self.viewer.as_deref()),
+            _ => None,
+        }
     }
 
     pub fn holding(&self) -> Vec<&'static str> {
@@ -649,10 +726,11 @@ impl Conversation {
         }
     }
 
-    fn timeline(&self, width: usize) -> (Vec<Line<'static>>, Vec<usize>, Vec<Button>) {
+    fn timeline(&self, width: usize) -> Drawn {
         let mut lines = Vec::new();
         let mut starts = Vec::new();
         let mut buttons = Vec::new();
+        let mut chosen = None;
         for (index, entry) in self.entries.iter().enumerate() {
             if index > 0 && !matches!(entry, Entry::Thread(_)) {
                 lines.push(Line::from(Span::styled("│", self.faint())));
@@ -668,7 +746,8 @@ impl Conversation {
                     lines.extend(self.shut(self.post(post, selected, width), folded, width, 3));
                 }
                 Entry::Thread(thread) => {
-                    let drawn = self.thread_box(thread, selected, folded, width);
+                    let (drawn, said) = self.thread_box(thread, selected, folded, width);
+                    chosen = chosen.or(said.map(|said| shifted(said, lines.len())));
                     let resolves = self.features.has(Feature::ResolveThreads);
                     let end = lines.len() + drawn.len() - if resolves { 2 } else { 0 };
                     if drawn.len() > 6 {
@@ -748,7 +827,7 @@ impl Conversation {
             }
         }
 
-        (lines, starts, buttons)
+        Drawn { lines, starts, buttons, chosen }
     }
 
     fn markdown(&self, text: &str, width: usize) -> Vec<Line<'static>> {
@@ -990,7 +1069,7 @@ impl Conversation {
         selected: bool,
         folded: bool,
         width: usize,
-    ) -> Vec<Line<'static>> {
+    ) -> (Vec<Line<'static>>, Option<Range<usize>>) {
         let frame = Frame { width: width.saturating_sub(RAILED), edge: self.edge(selected) };
         let shut = folded != (thread.resolved && !self.resolved);
         let chevron = format!("{} ", if shut { icon::SHUT } else { icon::OPEN_BELOW });
@@ -1013,13 +1092,15 @@ impl Conversation {
         }
         let notes = vec![Span::styled(notes.join(" · "), self.muted())];
         if shut {
-            return self.railed(vec![frame.shut(path, notes)]).collect();
+            return (self.railed(vec![frame.shut(path, notes)]).collect(), None);
         }
 
         let mut lines = vec![frame.lid(), frame.split(path, notes)];
         lines.extend(self.excerpt(thread, &frame));
         lines.push(frame.rule());
-        lines.extend(self.said(thread, &frame));
+        let (said, chosen) = self.said(thread, &frame, selected.then_some(self.said));
+        let chosen = chosen.map(|chosen| shifted(chosen, lines.len()));
+        lines.extend(said);
         lines.push(frame.rule());
         let field = Frame { width: frame.room(), edge: self.faint() };
         let reply = vec![
@@ -1043,13 +1124,21 @@ impl Conversation {
         }
         lines.push(frame.bottom());
 
-        self.railed(lines).collect()
+        (self.railed(lines).collect(), chosen)
     }
 
-    fn said(&self, thread: &Thread, frame: &Frame) -> Vec<Line<'static>> {
+    fn said(
+        &self,
+        thread: &Thread,
+        frame: &Frame,
+        chosen: Option<usize>,
+    ) -> (Vec<Line<'static>>, Option<Range<usize>>) {
         let last = thread.comments.len().saturating_sub(1);
-        let mut lines = Vec::new();
+        let wash = Color::from(self.colors.tints.under_cursor(self.colors.tints.background));
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        let mut marked = None;
         for (index, comment) in thread.comments.iter().enumerate() {
+            let from = lines.len();
             let mut heading = vec![
                 Span::styled(self.name(&comment.author), self.person(&comment.author)),
                 Span::styled(format!(" {}", ago(comment.created, self.now)), self.muted()),
@@ -1067,12 +1156,21 @@ impl Conversation {
                 spans.extend(line.spans);
                 lines.push(frame.row(spans));
             }
+            if chosen == Some(index) {
+                for line in &mut lines[from..] {
+                    let inside = line.spans.len().saturating_sub(1);
+                    for span in line.spans.iter_mut().take(inside).skip(1) {
+                        span.style = span.style.bg(wash);
+                    }
+                }
+                marked = Some(from..lines.len());
+            }
             if index < last {
                 lines.push(frame.row(vec![Span::styled(RAIL, self.faint())]));
             }
         }
 
-        lines
+        (lines, marked)
     }
 
     fn quote(&self, thread: &Thread, width: usize) -> Vec<Line<'static>> {
@@ -1589,7 +1687,7 @@ impl Widget for &mut Conversation {
         }
 
         self.write(usize::from(main.width));
-        let (lines, starts, buttons) = self.timeline(usize::from(main.width));
+        let Drawn { lines, starts, buttons, chosen } = self.timeline(usize::from(main.width));
         self.starts = starts;
         self.buttons = buttons;
         self.main = main;
@@ -1600,6 +1698,14 @@ impl Widget for &mut Conversation {
                 self.top = start;
             } else if end >= self.top + self.height {
                 self.top = end + 1 - self.height;
+            }
+            if let Some(chosen) = chosen {
+                if chosen.end + 1 > self.top + self.height {
+                    self.top = (chosen.end + 1).saturating_sub(self.height);
+                }
+                if chosen.start < self.top + 1 {
+                    self.top = chosen.start.saturating_sub(1).max(start.min(chosen.start));
+                }
             }
             self.follow = false;
         }
@@ -1616,6 +1722,15 @@ impl Widget for &mut Conversation {
             self.sidebar(sidebar, buffer);
         }
     }
+}
+
+/// The timeline as drawn: its lines, the line each entry starts on, its
+/// buttons, and the lines of the comment under the cursor in a thread.
+struct Drawn {
+    lines: Vec<Line<'static>>,
+    starts: Vec<usize>,
+    buttons: Vec<Button>,
+    chosen: Option<Range<usize>>,
 }
 
 /// The box something said is drawn in: how wide it is and the colour of its
@@ -1712,6 +1827,10 @@ impl Frame {
     }
 }
 
+fn shifted(range: Range<usize>, by: usize) -> Range<usize> {
+    range.start + by..range.end + by
+}
+
 fn quoting(thread: &Thread) -> u64 {
     hashed(&format!("{}\n{}", thread.path.display(), thread.excerpt))
 }
@@ -1752,12 +1871,10 @@ pub fn waiting(threads: &[Thread]) -> usize {
     threads.iter().flat_map(|thread| &thread.comments).filter(|comment| comment.pending).count()
 }
 
-pub fn mine<'thread>(thread: &'thread Thread, viewer: Option<&str>) -> Option<&'thread str> {
-    let pending = |comment: &&crate::model::Comment| {
-        comment.pending && Some(comment.author.as_str()) == viewer
-    };
+pub fn mine(thread: &Thread, viewer: Option<&str>) -> Option<Own> {
+    let said = thread.comments.iter().rev().find(|comment| Some(comment.author.as_str()) == viewer);
 
-    thread.comments.iter().rev().find(pending).map(|comment| comment.id.as_str())
+    said.map(|comment| Own { id: comment.id.clone(), threaded: true, body: comment.body.clone() })
 }
 
 fn tagged(role: Role, author: bool) -> Vec<&'static str> {

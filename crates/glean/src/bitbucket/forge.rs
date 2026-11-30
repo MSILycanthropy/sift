@@ -151,7 +151,11 @@ impl Forge for Client {
         refused()
     }
 
-    fn delete(&self, _comment: &str) -> Result<()> {
+    fn edit(&self, _comment: &str, _threaded: bool, _body: &str) -> Result<()> {
+        refused()
+    }
+
+    fn delete(&self, _comment: &str, _threaded: bool) -> Result<()> {
         refused()
     }
 

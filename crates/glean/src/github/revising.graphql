@@ -1,0 +1,5 @@
+mutation Revising($comment: ID!, $body: String!) {
+  updatePullRequestReviewComment(input: { pullRequestReviewCommentId: $comment, body: $body }) {
+    clientMutationId
+  }
+}

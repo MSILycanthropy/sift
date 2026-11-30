@@ -10,7 +10,7 @@ use glean::model::{
 };
 use glean::page;
 use glean::page::Action;
-use glean::ui::{Colors, Conversation, Keys, Landing, Subject, Tab};
+use glean::ui::{Colors, Conversation, Keys, Landing, Own, Subject, Tab};
 use hue::Rgb;
 use jiff::{SignedDuration, Timestamp};
 use ratatui::buffer::Buffer;
@@ -378,7 +378,8 @@ fn folding_a_thread_shuts_it_to_one_line_with_its_count() {
 }
 
 #[test]
-fn a_pending_review_is_counted_and_its_comments_can_be_deleted_by_whoever_wrote_them() {
+fn a_pending_review_is_counted_and_the_comment_under_the_cursor_in_a_thread_is_the_viewers_to_change()
+ {
     let mut details = details();
     details.pending = Some("PRR_9".to_owned());
     details.threads[0]
@@ -388,16 +389,109 @@ fn a_pending_review_is_counted_and_its_comments_can_be_deleted_by_whoever_wrote_
     page.load(details);
     page.sign("alice");
     let _ = screen(&mut page, 120, 52);
-    for _ in 0..4 {
+    while page.thread().is_none() {
         page.run(Action::Next);
     }
+    assert_eq!(page.own(), None);
+    page.run(Action::Next);
+    page.run(Action::Next);
 
     assert_eq!((page.pending(), page.pending_comments()), (Some("PRR_9"), 1));
-    assert_eq!(page.deletable(), Some("C_9"));
+    let own = Own { id: "C_9".to_owned(), threaded: true, body: "Hm.".to_owned() };
+    assert_eq!(page.own(), Some(own));
+    assert!(page.thread().is_some());
     assert!(page.status().ends_with("review pending (1)"));
 
+    page.sign("nobody");
+    assert_eq!(page.own(), None);
+}
+
+#[test]
+fn the_cursor_walks_a_threads_comments_one_at_a_time_and_comes_back_in_at_the_last() {
+    let mut page = loaded();
+    page.sign("alice");
+    let _ = screen(&mut page, 120, 52);
+    while page.thread().is_none() {
+        page.run(Action::Next);
+    }
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_1"));
+    assert_eq!(page.own(), None);
+
+    page.run(Action::Next);
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_1"));
+    assert_eq!(page.own().map(|own| own.id), Some("C_2".to_owned()));
+
+    page.run(Action::Next);
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_2"));
+    page.run(Action::Previous);
+    assert_eq!(page.own().map(|own| own.id), Some("C_2".to_owned()));
+    page.run(Action::Previous);
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_1"));
+    assert_eq!(page.own(), None);
+}
+
+#[test]
+fn the_comment_under_the_cursor_in_a_thread_is_washed_and_the_others_are_not() {
+    let mut page = loaded();
+    let area = Rect::new(0, 0, 120, 52);
+    let mut buffer = Buffer::empty(area);
+    page.render(area, &mut buffer);
+    while page.thread().is_none() {
+        page.run(Action::Next);
+    }
+    page.run(Action::Next);
+    let mut buffer = Buffer::empty(area);
+    page.render(area, &mut buffer);
+    let tints = Colors::default().tints;
+    let wash = ratatui::style::Color::from(tints.under_cursor(tints.background));
+    let row = |words: &str| {
+        (0..area.height)
+            .find(|y| {
+                let line: String = (0..area.width).map(|x| buffer[(x, *y)].symbol()).collect();
+                line.contains(words)
+            })
+            .expect("the words are on screen")
+    };
+    let washed = |y: u16| (0..area.width).any(|x| buffer[(x, y)].bg == wash);
+
+    assert!(washed(row("It is now: config refuses it.")));
+    assert!(!washed(row("Should an unknown name be an error instead?")));
+}
+
+#[test]
+fn the_line_that_only_says_who_reviewed_is_not_somewhere_the_cursor_stops() {
+    let mut details = details();
+    details.timeline.clear();
+    details.threads.truncate(1);
+    details.threads[0].review = None;
+    let mut page = page();
+    page.load(details);
+    let _ = screen(&mut page, 120, 52);
+
+    page.run(Action::Next);
+    assert_eq!(page.thread().map(|thread| thread.id.as_str()), Some("T_1"));
+    assert!(page.status().contains("· 3/4"));
+    page.run(Action::Previous);
+    assert_eq!(page.thread(), None);
+    assert!(page.status().contains("· 1/4"));
+}
+
+#[test]
+fn a_comment_on_the_timeline_is_the_viewers_to_change_only_if_they_wrote_it() {
+    let mut details = details();
+    details.timeline = vec![Activity::Comment(comment("IC_1", "alice", "Looks good.", 1))];
+    let mut page = page();
+    page.load(details);
+    page.sign("alice");
+    let _ = screen(&mut page, 120, 52);
+    assert_eq!(page.own(), None);
+
+    page.run(Action::Next);
+    let own = Own { id: "IC_1".to_owned(), threaded: false, body: "Looks good.".to_owned() };
+    assert_eq!(page.own(), Some(own));
+
     page.sign("bob");
-    assert_eq!(page.deletable(), None);
+    assert_eq!(page.own(), None);
 }
 
 fn found(page: &mut Conversation, words: &str) -> (u16, u16, Buffer) {

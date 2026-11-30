@@ -122,7 +122,11 @@ impl Forge for Client {
         Ok(Self::discard(self, review)?)
     }
 
-    fn delete(&self, comment: &str) -> Result<()> {
+    fn edit(&self, comment: &str, _threaded: bool, body: &str) -> Result<()> {
+        Ok(Self::edit(self, comment, body)?)
+    }
+
+    fn delete(&self, comment: &str, _threaded: bool) -> Result<()> {
         Ok(Self::delete(self, comment)?)
     }
 

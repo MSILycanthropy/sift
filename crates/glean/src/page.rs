@@ -22,6 +22,7 @@ pub enum Action {
     Submit,
     Approve,
     Delete,
+    Edit,
     Merge,
     Bypass,
     Draft,
@@ -140,7 +141,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "comment" => A::Comment, "Comment on the pull request", ["c"], hint: "comment";
             "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;
             "resolve-thread" => A::Resolve, "Resolve the thread, or open it again", ["R"], hint: "resolve", when: THREAD;
-            "delete-comment" => A::Delete, "Delete your pending comment", ["D"], when: THREAD;
+            "edit-comment" => A::Edit, "Edit your comment", ["e"];
+            "delete-comment" => A::Delete, "Delete your comment", ["D"];
             "submit-review" => A::Submit, "Approve or request changes", ["S"], hint: "review";
             "approve" => A::Approve, "Approve", ["A"];
             "merge" => A::Merge, "Merge, or change where the pull request stands", ["M"], hint: "merge";

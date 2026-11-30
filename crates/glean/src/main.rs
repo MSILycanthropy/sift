@@ -21,7 +21,7 @@ use glean::model::{
 use glean::page;
 use glean::requests::{Request, Requests};
 use glean::ui::{
-    Asked, Checks, Colors, Commits, Composer, Conversation, Heading, Keys, Landing, Listing,
+    Asked, Checks, Colors, Commits, Composer, Conversation, Heading, Keys, Landing, Listing, Own,
     Reviewing, Subject, Tab, Wanted, Written,
 };
 use hints::Footer;
@@ -96,7 +96,8 @@ enum Write {
     Thread { path: PathBuf, side: Side, lines: RangeInclusive<usize>, body: String, pending: bool },
     Review { pending: Option<String>, verdict: Verdict, body: String },
     Discard { review: String },
-    Delete { comment: String },
+    Delete { comment: String, threaded: bool },
+    Edit { comment: String, threaded: bool, body: String },
     Merge(MergeMethod, bool),
     Automerge(Option<MergeMethod>),
     Close(bool),
@@ -572,7 +573,12 @@ impl Loader {
                         client.review(&pull_request, pending.as_deref(), *verdict, body),
                     ),
                     Write::Discard { review } => ("review discarded", client.discard(review)),
-                    Write::Delete { comment } => ("comment deleted", client.delete(comment)),
+                    Write::Delete { comment, threaded } => {
+                        ("comment deleted", client.delete(comment, *threaded))
+                    }
+                    Write::Edit { comment, threaded, body } => {
+                        ("comment edited", client.edit(comment, *threaded, body))
+                    }
                     Write::Merge(method, bypass) => {
                         ("merged", client.merge(&pull_request, *method, *bypass))
                     }
@@ -947,6 +953,19 @@ impl Screen {
         }));
     }
 
+    fn amend(&mut self, own: Own) {
+        let subject = Subject::Edit { comment: own.id, threaded: own.threaded };
+        let shelved = self.shelved.take().filter(|shelved| *shelved.subject() == subject);
+        self.composer = Some(shelved.unwrap_or_else(|| {
+            Composer::new(subject, self.colors, self.diff.theme.syntax.clone()).holding(&own.body)
+        }));
+    }
+
+    fn remove(&mut self, own: Own) {
+        let write = Write::Delete { comment: own.id, threaded: own.threaded };
+        self.confirm("delete", "Yes, delete the comment", write);
+    }
+
     fn compose(&mut self, key: Key, loader: &Loader) {
         let Some(composer) = &mut self.composer else {
             return;
@@ -969,6 +988,7 @@ impl Screen {
             Subject::Review(verdict) => {
                 Write::Review { pending: pending.map(str::to_owned), verdict, body }
             }
+            Subject::Edit { comment, threaded } => Write::Edit { comment, threaded, body },
         };
         if let Some(pull_request) = self.pull_request() {
             loader.write(pull_request, write);
@@ -1602,7 +1622,8 @@ impl Screen {
             | Asked::Comment { .. }
             | Asked::Submit
             | Asked::Approve
-            | Asked::Delete { .. } => {
+            | Asked::Delete(_)
+            | Asked::Edit(_) => {
                 open.reviewing.notify("a commit's diff is for reading: comment from Files changed");
             }
         }
@@ -1653,14 +1674,13 @@ impl Screen {
                 }
             }
             Some(page::Action::Submit) => self.submit(),
-            Some(page::Action::Delete) => match page.conversation.deletable().map(str::to_owned) {
-                Some(comment) => {
-                    self.confirm("delete", "Yes, delete the comment", Write::Delete { comment });
+            Some(action @ (page::Action::Delete | page::Action::Edit)) => {
+                match page.conversation.own() {
+                    Some(own) if action == page::Action::Edit => self.amend(own),
+                    Some(own) => self.remove(own),
+                    None => page.notice = Some("nothing of yours is under the cursor".to_owned()),
                 }
-                None => {
-                    page.notice = Some("no pending comment of yours in this thread".to_owned());
-                }
-            },
+            }
             Some(page::Action::Resolve) => {
                 let thread = page.conversation.thread();
                 if let Some((thread, resolved)) =
@@ -1812,9 +1832,8 @@ impl Screen {
             }
             Asked::Submit => self.submit(),
             Asked::Approve => self.write_on(Subject::Review(Verdict::Approve)),
-            Asked::Delete { comment } => {
-                self.confirm("delete", "Yes, delete the comment", Write::Delete { comment });
-            }
+            Asked::Delete(own) => self.remove(own),
+            Asked::Edit(own) => self.amend(own),
             Asked::Peek { path, line } => {
                 let read = match (&self.checkout, &self.comparison) {
                     (Ok(checkout), Some(comparison)) => {

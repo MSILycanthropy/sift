@@ -22,6 +22,7 @@ pub enum Action {
     Submit,
     Approve,
     Delete,
+    Edit,
     Back,
     Palette,
     FindFile,
@@ -64,9 +65,10 @@ pub const THREAD: &str = "on a thread";
 pub const COMMIT: &str = "in a commit";
 
 /// The commands a commit's diff leaves out, since it is only for reading.
-pub const WRITING: [&str; 7] = [
+pub const WRITING: [&str; 8] = [
     "reply",
     "resolve-thread",
+    "edit-comment",
     "delete-comment",
     "comment-on-line",
     "submit-review",
@@ -104,7 +106,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
         "Annotations" {
             "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;
             "resolve-thread" => A::Resolve, "Resolve the thread, or open it again", ["R"], hint: "resolve", when: THREAD;
-            "delete-comment" => A::Delete, "Delete your pending comment", ["D"], when: THREAD;
+            "edit-comment" => A::Edit, "Edit your comment", ["e"], when: THREAD;
+            "delete-comment" => A::Delete, "Delete your comment", ["D"], when: THREAD;
             "comment-on-line" => A::Comment, "Comment on the line or the selected lines", ["c"], hint: "comment";
             "submit-review" => A::Submit, "Approve or request changes", ["S"], hint: "review";
             "approve" => A::Approve, "Approve", ["A"];

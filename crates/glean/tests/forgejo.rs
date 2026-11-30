@@ -506,6 +506,26 @@ fn a_review_is_submitted_new_or_as_the_draft_it_finishes() {
 }
 
 #[test]
+fn a_comment_is_edited_where_issue_comments_live_wherever_it_was_said() {
+    let asked = wrote(2, |client, _| {
+        client.edit("/repos/tools/kit/issues/comments/5", "Better.").expect("it edits");
+        client
+            .edit("/repos/tools/kit/pulls/5/reviews/40/comments/400", "Better.")
+            .expect("it edits");
+    });
+
+    assert_eq!(
+        (asked[0].method.as_str(), asked[0].target.as_str()),
+        ("PATCH", "/api/v1/repos/tools/kit/issues/comments/5")
+    );
+    assert_eq!(asked[0].body["body"], "Better.");
+    assert_eq!(
+        (asked[1].method.as_str(), asked[1].target.as_str()),
+        ("PATCH", "/api/v1/repos/tools/kit/issues/comments/400")
+    );
+}
+
+#[test]
 fn a_draft_review_and_a_comment_are_deleted_where_they_live() {
     let asked = wrote(2, |client, _| {
         client.discard("/repos/tools/kit/pulls/5/reviews/44").expect("it deletes");

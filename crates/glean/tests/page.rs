@@ -76,7 +76,7 @@ fn on_a_thread_r_replies_and_shift_r_resolves_and_elsewhere_r_reloads() {
 }
 
 #[test]
-fn shift_s_submits_the_review_anywhere_and_shift_d_deletes_only_on_a_thread() {
+fn shift_s_submits_the_review_and_shift_d_deletes_anywhere_on_the_page() {
     let keymap = page::keymap().expect("the page's keys do not clash");
     let press = |keys: &str, holding: &[&str]| {
         let key = keys.parse().expect("the test spells its keys right");
@@ -89,7 +89,7 @@ fn shift_s_submits_the_review_anywhere_and_shift_d_deletes_only_on_a_thread() {
     assert_eq!(page::key(&keymap, "close"), "");
     assert_eq!(page::key(&keymap, "resolve-thread"), "R");
     assert_eq!(press("D", &[page::THREAD]), command(Action::Delete));
-    assert_eq!(press("D", &[]), Pressed::Nothing);
+    assert_eq!(press("D", &[]), command(Action::Delete));
 }
 
 #[test]
@@ -172,4 +172,10 @@ fn on_the_checks_h_and_l_go_between_the_list_and_what_is_beside_it() {
     assert_eq!(press("←", &[page::CHECKS]), command(Action::Aside));
     assert_eq!(press("l", &[page::CHECKS]), command(Action::Across));
     assert_eq!(press("h", &[]), Pressed::Nothing);
+}
+
+#[test]
+fn e_edits_and_shift_d_deletes_whatever_of_the_viewers_is_under_the_cursor() {
+    assert_eq!(pressed("e"), command(Action::Edit));
+    assert_eq!(pressed("D"), command(Action::Delete));
 }

@@ -20,14 +20,16 @@ use crate::ui::{Colors, Markdown};
 const SHORTEST: u16 = 5;
 
 /// What a comment is written on: the pull request itself, a thread on its
-/// diff, opened by someone, lines of the diff no thread is on yet, or the
-/// review as a whole as it is submitted with a verdict.
+/// diff, opened by someone, lines of the diff no thread is on yet, the
+/// review as a whole as it is submitted with a verdict, or a comment already
+/// made that is being changed.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Subject {
     PullRequest,
     Thread { id: String, author: String },
     Lines { path: PathBuf, side: Side, lines: RangeInclusive<usize> },
     Review(Verdict),
+    Edit { comment: String, threaded: bool },
 }
 
 /// What a key in the box amounted to.
@@ -62,6 +64,15 @@ impl Composer {
         };
 
         Self { subject, editor: Editor::new(styles), sending: false, colors, syntax }
+    }
+
+    #[must_use]
+    pub fn holding(mut self, text: &str) -> Self {
+        if self.editor.insert(text) {
+            self.colour();
+        }
+
+        self
     }
 
     pub const fn subject(&self) -> &Subject {
@@ -128,6 +139,7 @@ impl Composer {
             Subject::Lines { path, lines, .. } => {
                 format!(" Comment on {}:{}-{} ", path.display(), lines.start(), lines.end())
             }
+            Subject::Edit { .. } => " Edit your comment ".to_owned(),
             Subject::Review(Verdict::Comment) => " Submit your pending review ".to_owned(),
             Subject::Review(Verdict::Approve) => " Approve ".to_owned(),
             Subject::Review(Verdict::RequestChanges) => " Request changes ".to_owned(),

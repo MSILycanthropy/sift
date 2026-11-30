@@ -825,10 +825,34 @@ fn a_verdict_submits_the_pending_review_when_there_is_one_and_opens_one_when_not
 #[test]
 fn discarding_names_the_review_and_deleting_names_the_comment() {
     let discarded = written(|client, _| client.discard("PRR_1"));
-    let deleted = written(|client, _| client.delete("PRRC_1"));
+    let deleted = written(|client, _| client.delete("PRRC_1", true));
 
     assert_eq!(discarded["review"], "PRR_1");
     assert_eq!(deleted["comment"], "PRRC_1");
+}
+
+fn mutated(write: impl FnOnce(&Client) -> Result<()>) -> (String, serde_json::Value) {
+    let (client, server) = answering(200, r#"{"data":{"written":{"clientMutationId":null}}}"#);
+    write(&client).expect("it is written");
+    let asked = server.join().expect("the server answers").remove(0);
+    let query = asked.body["query"].as_str().expect("the request carries a query").to_owned();
+
+    (query, asked.body["variables"].clone())
+}
+
+#[test]
+fn a_comment_is_edited_and_deleted_by_the_mutation_for_where_it_was_said() {
+    let (amended, said) = mutated(|client| client.edit("IC_1", false, "Better."));
+    let (revised, _) = mutated(|client| client.edit("PRRC_1", true, "Better."));
+    let (removed, gone) = mutated(|client| client.delete("IC_1", false));
+    let (deleted, _) = mutated(|client| client.delete("PRRC_1", true));
+
+    assert!(amended.contains("updateIssueComment"));
+    assert_eq!((&said["comment"], &said["body"]), (&"IC_1".into(), &"Better.".into()));
+    assert!(revised.contains("updatePullRequestReviewComment"));
+    assert!(removed.contains("deleteIssueComment"));
+    assert_eq!(gone["comment"], "IC_1");
+    assert!(deleted.contains("deletePullRequestReviewComment"));
 }
 
 #[test]

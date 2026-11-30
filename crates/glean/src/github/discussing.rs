@@ -1,4 +1,4 @@
-//! Saying something on a pull request or in one of its threads, and resolving a thread or opening it again.
+//! Saying something on a pull request or in one of its threads, changing or deleting what was said, and resolving a thread or opening it again.
 
 use serde::Serialize;
 
@@ -8,6 +8,10 @@ use crate::model::PullRequest;
 const COMMENTING: &str = include_str!("commenting.graphql");
 const REPLYING: &str = include_str!("replying.graphql");
 const RESOLVING: &str = include_str!("resolving.graphql");
+const AMENDING: &str = include_str!("amending.graphql");
+const REVISING: &str = include_str!("revising.graphql");
+const REMOVING: &str = include_str!("removing.graphql");
+const DELETING: &str = include_str!("deleting.graphql");
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,7 +32,30 @@ struct Resolving<'thread> {
     resolved: bool,
 }
 
+#[derive(Serialize)]
+struct Editing<'said> {
+    comment: &'said str,
+    body: &'said str,
+}
+
+#[derive(Serialize)]
+struct Deleting<'comment> {
+    comment: &'comment str,
+}
+
 impl Client {
+    pub fn edit(&self, comment: &str, threaded: bool, body: &str) -> Result<()> {
+        let mutation = if threaded { REVISING } else { AMENDING };
+
+        self.written(mutation, Editing { comment, body })
+    }
+
+    pub fn delete(&self, comment: &str, threaded: bool) -> Result<()> {
+        let mutation = if threaded { DELETING } else { REMOVING };
+
+        self.written(mutation, Deleting { comment })
+    }
+
     pub fn comment(&self, pull_request: &PullRequest, body: &str) -> Result<()> {
         self.written(COMMENTING, Commenting { pull_request: &pull_request.id, body })
     }

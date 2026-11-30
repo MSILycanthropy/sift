@@ -20,7 +20,7 @@ pub use checks::{Checks, Wanted};
 pub use colors::Colors;
 pub use commits::Commits;
 pub use composer::{Composer, Subject, Written};
-pub use conversation::{Conversation, Keys, Landing};
+pub use conversation::{Conversation, Keys, Landing, Own};
 pub use discussion::{Discussion, Reading};
 pub use heading::{Heading, Tab};
 pub use listing::Listing;

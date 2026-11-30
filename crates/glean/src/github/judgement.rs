@@ -14,7 +14,6 @@ const THREADING: &str = include_str!("threading.graphql");
 const SUBMITTING: &str = include_str!("submitting.graphql");
 const JUDGING: &str = include_str!("judging.graphql");
 const DISCARDING: &str = include_str!("discarding.graphql");
-const DELETING: &str = include_str!("deleting.graphql");
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,11 +65,6 @@ struct Discarding<'review> {
     review: &'review str,
 }
 
-#[derive(Serialize)]
-struct Deleting<'comment> {
-    comment: &'comment str,
-}
-
 impl Client {
     pub fn thread(
         &self,
@@ -119,9 +113,5 @@ impl Client {
 
     pub fn discard(&self, review: &str) -> Result<()> {
         self.written(DISCARDING, Discarding { review })
-    }
-
-    pub fn delete(&self, comment: &str) -> Result<()> {
-        self.written(DELETING, Deleting { comment })
     }
 }

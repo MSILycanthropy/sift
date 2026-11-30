@@ -248,7 +248,9 @@ pub trait Forge: Send + Sync {
 
     fn discard(&self, review: &str) -> Result<()>;
 
-    fn delete(&self, comment: &str) -> Result<()>;
+    fn edit(&self, comment: &str, threaded: bool, body: &str) -> Result<()>;
+
+    fn delete(&self, comment: &str, threaded: bool) -> Result<()>;
 
     fn merge(&self, pull_request: &PullRequest, method: MergeMethod, bypass: bool) -> Result<()>;
 

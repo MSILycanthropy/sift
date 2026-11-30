@@ -123,8 +123,12 @@ impl Forge for Client {
         Ok(Self::discard(self, review)?)
     }
 
-    fn delete(&self, comment: &str) -> Result<()> {
-        Ok(Self::delete(self, comment)?)
+    fn edit(&self, comment: &str, threaded: bool, body: &str) -> Result<()> {
+        Ok(Self::edit(self, comment, threaded, body)?)
+    }
+
+    fn delete(&self, comment: &str, threaded: bool) -> Result<()> {
+        Ok(Self::delete(self, comment, threaded)?)
     }
 
     fn merge(&self, pull_request: &PullRequest, method: MergeMethod, _bypass: bool) -> Result<()> {

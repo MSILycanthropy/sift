@@ -126,6 +126,17 @@ impl Client {
         self.send(Method::DELETE, review, None::<&()>)
     }
 
+    pub fn edit(&self, comment: &str, body: &str) -> Result<()> {
+        let place = match comment.split_once("/pulls/").zip(comment.rsplit_once("/comments/")) {
+            Some(((repository, _), (_, number))) => {
+                format!("{repository}/issues/comments/{number}")
+            }
+            None => comment.to_owned(),
+        };
+
+        self.send(Method::PATCH, &place, Some(&Said { body }))
+    }
+
     pub fn delete(&self, comment: &str) -> Result<()> {
         self.send(Method::DELETE, comment, None::<&()>)
     }

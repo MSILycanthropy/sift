@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use glean::checkout::Changes;
 use glean::diff;
 use glean::model::{Branch, Comment, Placement, PullRequest, Repository, Role, State, Thread};
-use glean::ui::{Asked, Colors, Heading, Reading, Reviewing, Tab};
+use glean::ui::{Asked, Colors, Heading, Own, Reading, Reviewing, Tab};
 use jiff::{SignedDuration, Timestamp};
 use keys::{Key, Sequence};
 use ratatui::buffer::Buffer;
@@ -493,15 +493,18 @@ fn a_terminal_too_narrow_for_the_button_goes_without_it() {
 }
 
 #[test]
-fn shift_d_on_a_thread_asks_to_delete_the_readers_own_pending_comment() {
+fn on_a_thread_shift_d_asks_to_delete_and_e_to_edit_the_last_thing_the_reader_said_in_it() {
     let mut mine = signed("alice", &[pending("alice")]);
     press(&mut mine, "]d");
-    let mut theirs = signed("alice", &[pending("bob")]);
+    let mut theirs = signed("carol", &[pending("bob")]);
     press(&mut theirs, "]d");
+    let own = Own { id: "C_3".to_owned(), threaded: true, body: "Not sent yet.".to_owned() };
 
-    assert_eq!(press(&mut mine, "D"), Asked::Delete { comment: "C_3".to_owned() });
+    assert_eq!(press(&mut mine, "D"), Asked::Delete(own.clone()));
+    assert_eq!(press(&mut mine, "e"), Asked::Edit(own));
     assert_eq!(press(&mut theirs, "D"), Asked::Nothing);
-    assert!(screen(&mut theirs, 140, 24).contains("no pending comment of yours"));
+    assert_eq!(press(&mut theirs, "e"), Asked::Nothing);
+    assert!(screen(&mut theirs, 140, 24).contains("you have said nothing in this thread"));
 }
 
 #[test]

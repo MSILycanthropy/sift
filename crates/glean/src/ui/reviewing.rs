@@ -21,7 +21,7 @@ use crate::checkout::Changes;
 use crate::diff::{self, Action, Target};
 use crate::model::{Placement, PullRequest, Thread};
 use crate::ui::conversation::{mine, waiting};
-use crate::ui::{Heading, Reading, Tab, icon};
+use crate::ui::{Heading, Own, Reading, Tab, icon};
 
 const COMMANDS: &str = "command";
 const LINES: &str = "line";
@@ -61,9 +61,8 @@ pub enum Asked {
     },
     Submit,
     Approve,
-    Delete {
-        comment: String,
-    },
+    Delete(Own),
+    Edit(Own),
     Peek {
         path: PathBuf,
         line: Option<usize>,
@@ -258,7 +257,9 @@ impl Reviewing {
             Action::PreviousTab => return Ok(Asked::Turn(false)),
             Action::NextCommit => return Ok(Asked::Step(true)),
             Action::PreviousCommit => return Ok(Asked::Step(false)),
-            Action::Reply | Action::Resolve | Action::Delete => return Ok(self.thread(action)),
+            Action::Reply | Action::Resolve | Action::Delete | Action::Edit => {
+                return Ok(self.thread(action));
+            }
             Action::Comment => return Ok(self.comment()),
             Action::Submit => return Ok(Asked::Submit),
             Action::Approve => return Ok(Asked::Approve),
@@ -298,12 +299,12 @@ impl Reviewing {
         if action == Action::Resolve {
             return Asked::Resolve { thread: thread.id.clone(), resolved: !thread.resolved };
         }
-        if action == Action::Delete {
-            let Some(comment) = mine(thread, self.heading.viewer.as_deref()) else {
-                self.notice = Some("no pending comment of yours in this thread".to_owned());
+        if matches!(action, Action::Delete | Action::Edit) {
+            let Some(own) = mine(thread, self.heading.viewer.as_deref()) else {
+                self.notice = Some("you have said nothing in this thread".to_owned());
                 return Asked::Nothing;
             };
-            return Asked::Delete { comment: comment.to_owned() };
+            return if action == Action::Edit { Asked::Edit(own) } else { Asked::Delete(own) };
         }
         let author = match thread.comments.first() {
             Some(first) if Some(&first.author) == self.heading.viewer.as_ref() => {
