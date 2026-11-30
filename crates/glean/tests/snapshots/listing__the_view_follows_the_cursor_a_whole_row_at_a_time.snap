@@ -8,7 +8,7 @@ expression: "screen(&mut listing, 100, 10)"
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
     Watch the worktree                                              ▅  ▅     ▅▅▅▅▅▅▅▅ ▅▅▅▅▅
-     #38 opened last week by carol   branch-38 → main
+     #38 opened last week by carol   branch-38 → main
 
  ▌  Read the terminal's own palette                                         +140 −9 ■■■■■       ▐
- ▌   #35 opened 2 weeks ago by dave   branch-35 → main                                            ▐
+ ▌   #35 opened 2 weeks ago by dave   branch-35 → main                                            ▐

@@ -8,7 +8,7 @@ expression: "screen(&mut labelled(&MANY), 100, 11)"
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Plenty of labels  ● ● ● ● ● +2
- ▌   #7 opened yesterday by alice   branch-7 → main                   Type: Breaking Change +6
+ ▌   #7 opened yesterday by alice   branch-7 → main                   Type: Breaking Change +6
 
     None at all
-     #6 opened 2 days ago by bob   branch-6 → main
+     #6 opened 2 days ago by bob   branch-6 → main

@@ -600,6 +600,42 @@ fn a_job_github_actions_ran_reads_its_workflow_its_steps_and_what_its_log_is_ask
 }
 
 #[test]
+fn checks_past_a_page_are_read_until_there_are_no_more() {
+    let paged = |context: &str, next: Option<&str>| {
+        let (more, cursor) = match next {
+            Some(cursor) => (true, format!(r#""{cursor}""#)),
+            None => (false, "null".to_owned()),
+        };
+        format!(
+            r#"{{"pageInfo":{{"hasNextPage":{more},"endCursor":{cursor}}},"nodes":[{context}]}}"#
+        )
+    };
+    let (client, server) = serving(2, move |body| {
+        let answer = match body["variables"]["after"].as_str() {
+            None => {
+                let mut details: serde_json::Value =
+                    serde_json::from_str(DETAILS).expect("the fixture is JSON");
+                details["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]
+                    ["contexts"] =
+                    serde_json::from_str(&paged(RAN, Some("bW9yZQ"))).expect("the page is JSON");
+                details.to_string()
+            }
+            Some(_) => format!(
+                r#"{{"data":{{"repository":{{"pullRequest":{{"commits":{{"nodes":[{{"commit":{{"statusCheckRollup":{{"contexts":{}}}}}}}]}}}}}}}}}}"#,
+                paged(SCANNED, None)
+            ),
+        };
+        (200, answer)
+    });
+    let checks = client.details(&sift(), 42).expect("the details read").checks;
+    let asked = server.join().expect("the server answers");
+
+    let names: Vec<&str> = checks.iter().map(|check| check.name.as_str()).collect();
+    assert_eq!(names, ["Check Minimal Versions", "zizmor"]);
+    assert_eq!(asked[1].body["variables"]["after"], "bW9yZQ");
+}
+
+#[test]
 fn a_check_another_app_reported_is_grouped_under_the_app_and_has_no_log_to_ask_for() {
     let checks = checked(&[SCANNED]);
     let check = &checks[0];

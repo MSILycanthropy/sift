@@ -8,9 +8,9 @@ expression: "screen(&mut listing, 100, 12)"
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Highlight with lumis, its themes, and no SQL  ● ●                     +318 −204 ■■■■■   7  ▐
- ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking▐
+ ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking▐
                                                                                                    ▐
     Pair by similarity, not position                                        +96 −41 ■■■■■   12
-     #39 opened last week by bob   branch-39 → main
+     #39 opened last week by bob   branch-39 → main
 
     Watch the worktree                                                      +57 −12 ■■■■■

@@ -1,7 +1,7 @@
 //! Nerd Font glyphs for the things a forge shows: states, checks, reviews, and the chrome around them.
 
 pub const REPOSITORY: &str = "\u{f401}";
-pub const BRANCH: &str = "\u{f418}";
+pub const BRANCH: &str = "\u{e725}";
 pub const COMMENT: &str = "\u{f41f}";
 
 pub const OPEN: &str = "\u{f407}";

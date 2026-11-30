@@ -8,13 +8,13 @@ expression: "screen(&mut listed(), 100, 18)"
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Highlight with lumis, its themes, and no SQL  ● ●                     +318 −204 ■■■■■   7
- ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking
+ ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking
 
     Pair by similarity, not position                                        +96 −41 ■■■■■   12
-     #39 opened last week by bob   branch-39 → main
+     #39 opened last week by bob   branch-39 → main
 
     Watch the worktree                                              ▅  ▅     ▅▅▅▅▅▅▅▅ ▅▅▅▅▅
-     #38 opened last week by carol   branch-38 → main
+     #38 opened last week by carol   branch-38 → main
 
     Read the terminal's own palette                                         +140 −9 ■■■■■
-     #35 opened 2 weeks ago by dave   branch-35 → main
+     #35 opened 2 weeks ago by dave   branch-35 → main

@@ -18,7 +18,10 @@ const QUERY: &str = concat!(
     include_str!("entries.graphql"),
     include_str!("conversations.graphql"),
     include_str!("said.graphql"),
+    include_str!("contexts.graphql"),
 );
+
+const CHECKS: &str = concat!(include_str!("checks.graphql"), include_str!("contexts.graphql"));
 
 const TIMELINE: &str = concat!(include_str!("timeline.graphql"), include_str!("entries.graphql"));
 
@@ -68,6 +71,7 @@ struct Resumed {
 struct Rest {
     timeline_items: Option<Paged<Item>>,
     review_threads: Option<Paged<Conversation>>,
+    commits: Option<Nodes<Pushed>>,
 }
 
 #[derive(Serialize)]
@@ -189,7 +193,7 @@ struct Tip {
 
 #[derive(Deserialize)]
 struct Contexts {
-    contexts: Nodes<Reported>,
+    contexts: Paged<Reported>,
 }
 
 #[derive(Deserialize)]
@@ -442,6 +446,29 @@ impl Client {
             };
             found.review_threads.nodes.extend(threads.nodes);
             after = threads.page_info.next();
+        }
+
+        let reported = |pushed: &mut Vec<Pushed>| {
+            pushed.pop().and_then(|pushed| pushed.commit.status_check_rollup)
+        };
+        if let Some(rollup) = found
+            .commits
+            .nodes
+            .last_mut()
+            .and_then(|pushed| pushed.commit.status_check_rollup.as_mut())
+        {
+            let mut after = std::mem::take(&mut rollup.contexts.page_info).next();
+            while let Some(cursor) = after {
+                let rest = self.onward(CHECKS, repository, number, cursor)?;
+                let Some(more) = rest
+                    .and_then(|rest| rest.commits)
+                    .and_then(|mut commits| reported(&mut commits.nodes))
+                else {
+                    break;
+                };
+                rollup.contexts.nodes.extend(more.contexts.nodes);
+                after = more.contexts.page_info.next();
+            }
         }
 
         for thread in &mut found.review_threads.nodes {

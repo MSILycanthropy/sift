@@ -8,7 +8,7 @@ expression: "screen(&mut listing, 100, 11)"
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Plenty of labels
- ▌   #7 opened yesterday by alice   branch-7 → main
+ ▌   #7 opened yesterday by alice   branch-7 → main
 
     None at all
-     #6 opened 2 days ago by bob   branch-6 → main
+     #6 opened 2 days ago by bob   branch-6 → main
