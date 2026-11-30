@@ -1,0 +1,108 @@
+fragment Entries on PullRequestTimelineItemsConnection {
+  pageInfo {
+    hasNextPage
+    endCursor
+  }
+  nodes {
+    __typename
+    ... on IssueComment {
+      id
+      author {
+        login
+      }
+      body
+      createdAt
+      lastEditedAt
+      authorAssociation
+    }
+    ... on PullRequestReview {
+      id
+      author {
+        login
+      }
+      state
+      body
+      submittedAt
+    }
+    ... on PullRequestCommit {
+      commit {
+        oid
+        messageHeadline
+        authoredDate
+        author {
+          name
+          user {
+            login
+          }
+        }
+        statusCheckRollup {
+          state
+        }
+      }
+    }
+    ... on ClosedEvent {
+      actor {
+        login
+      }
+      createdAt
+    }
+    ... on ReopenedEvent {
+      actor {
+        login
+      }
+      createdAt
+    }
+    ... on MergedEvent {
+      actor {
+        login
+      }
+      createdAt
+    }
+    ... on ReadyForReviewEvent {
+      actor {
+        login
+      }
+      createdAt
+    }
+    ... on ConvertToDraftEvent {
+      actor {
+        login
+      }
+      createdAt
+    }
+    ... on ReviewRequestedEvent {
+      actor {
+        login
+      }
+      createdAt
+      requestedReviewer {
+        ... on User {
+          login
+        }
+        ... on Bot {
+          login
+        }
+        ... on Mannequin {
+          login
+        }
+        ... on Team {
+          login: name
+        }
+      }
+    }
+    ... on RenamedTitleEvent {
+      actor {
+        login
+      }
+      createdAt
+      previousTitle
+      currentTitle
+    }
+    ... on HeadRefForcePushedEvent {
+      actor {
+        login
+      }
+      createdAt
+    }
+  }
+}

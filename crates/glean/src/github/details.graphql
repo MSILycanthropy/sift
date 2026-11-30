@@ -81,35 +81,7 @@ query Details($owner: String!, $name: String!, $number: Int!) {
         }
       }
       reviewThreads(first: 100) {
-        nodes {
-          id
-          path
-          line
-          startLine
-          originalLine
-          originalStartLine
-          diffSide
-          subjectType
-          isResolved
-          isOutdated
-          comments(first: 50) {
-            nodes {
-              id
-              author {
-                login
-              }
-              body
-              createdAt
-              lastEditedAt
-              authorAssociation
-              state
-              diffHunk
-              pullRequestReview {
-                id
-              }
-            }
-          }
-        }
+        ...Conversations
       }
       timelineItems(
         first: 100
@@ -127,108 +99,7 @@ query Details($owner: String!, $name: String!, $number: Int!) {
           HEAD_REF_FORCE_PUSHED_EVENT
         ]
       ) {
-        nodes {
-          __typename
-          ... on IssueComment {
-            id
-            author {
-              login
-            }
-            body
-            createdAt
-            lastEditedAt
-            authorAssociation
-          }
-          ... on PullRequestReview {
-            id
-            author {
-              login
-            }
-            state
-            body
-            submittedAt
-          }
-          ... on PullRequestCommit {
-            commit {
-              oid
-              messageHeadline
-              authoredDate
-              author {
-                name
-                user {
-                  login
-                }
-              }
-              statusCheckRollup {
-                state
-              }
-            }
-          }
-          ... on ClosedEvent {
-            actor {
-              login
-            }
-            createdAt
-          }
-          ... on ReopenedEvent {
-            actor {
-              login
-            }
-            createdAt
-          }
-          ... on MergedEvent {
-            actor {
-              login
-            }
-            createdAt
-          }
-          ... on ReadyForReviewEvent {
-            actor {
-              login
-            }
-            createdAt
-          }
-          ... on ConvertToDraftEvent {
-            actor {
-              login
-            }
-            createdAt
-          }
-          ... on ReviewRequestedEvent {
-            actor {
-              login
-            }
-            createdAt
-            requestedReviewer {
-              ... on User {
-                login
-              }
-              ... on Bot {
-                login
-              }
-              ... on Mannequin {
-                login
-              }
-              ... on Team {
-                login: name
-              }
-            }
-          }
-          ... on RenamedTitleEvent {
-            actor {
-              login
-            }
-            createdAt
-            previousTitle
-            currentTitle
-          }
-          ... on HeadRefForcePushedEvent {
-            actor {
-              login
-            }
-            createdAt
-          }
-        }
+        ...Entries
       }
     }
   }

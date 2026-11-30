@@ -7,7 +7,9 @@ use std::thread::{self, JoinHandle};
 
 use glean::forge::Page;
 use glean::github::{Client, Error, Result};
-use glean::model::{Counts, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict};
+use glean::model::{
+    Activity, Counts, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict,
+};
 use jiff::Timestamp;
 use sift::diff::Side;
 
@@ -400,6 +402,123 @@ fn a_pull_requests_details_read_into_the_model() {
 
     assert_eq!(asked.body["variables"]["number"], 42);
     insta::assert_debug_snapshot!(details);
+}
+
+fn entries(commit: &str, next: Option<&str>) -> String {
+    let (more, cursor) = match next {
+        Some(cursor) => (true, format!(r#""{cursor}""#)),
+        None => (false, "null".to_owned()),
+    };
+
+    format!(
+        r#"{{"pageInfo":{{"hasNextPage":{more},"endCursor":{cursor}}},"nodes":[{{"__typename":"PullRequestCommit","commit":{{"oid":"{commit}","messageHeadline":"a commit","authoredDate":"2026-11-24T10:00:00Z","author":null,"statusCheckRollup":null}}}}]}}"#
+    )
+}
+
+#[test]
+fn a_timeline_longer_than_a_page_is_read_until_there_is_no_more() {
+    let (client, server) = serving(3, |body| {
+        let answer = match body["variables"]["after"].as_str() {
+            None => {
+                let mut details: serde_json::Value =
+                    serde_json::from_str(DETAILS).expect("the fixture is JSON");
+                details["data"]["repository"]["pullRequest"]["timelineItems"] =
+                    serde_json::from_str(&entries("first", Some("b25l")))
+                        .expect("the entries are JSON");
+                details.to_string()
+            }
+            Some("b25l") => format!(
+                r#"{{"data":{{"repository":{{"pullRequest":{{"timelineItems":{}}}}}}}}}"#,
+                entries("second", Some("dHdv"))
+            ),
+            Some(_) => format!(
+                r#"{{"data":{{"repository":{{"pullRequest":{{"timelineItems":{}}}}}}}}}"#,
+                entries("third", None)
+            ),
+        };
+        (200, answer)
+    });
+    let details = client.details(&sift(), 42).expect("the details read");
+    let asked = server.join().expect("the server answers");
+
+    let commits: Vec<&str> = details
+        .timeline
+        .iter()
+        .filter_map(|activity| match activity {
+            Activity::Commit(commit) => Some(commit.id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(commits, ["first", "second", "third"]);
+    assert_eq!(asked[1].body["variables"]["after"], "b25l");
+    assert_eq!(asked[2].body["variables"]["after"], "dHdv");
+    assert_eq!(asked[2].body["variables"]["number"], 42);
+}
+
+fn paged(nodes: &str, next: Option<&str>) -> String {
+    let (more, cursor) = match next {
+        Some(cursor) => (true, format!(r#""{cursor}""#)),
+        None => (false, "null".to_owned()),
+    };
+
+    format!(r#"{{"pageInfo":{{"hasNextPage":{more},"endCursor":{cursor}}},"nodes":[{nodes}]}}"#)
+}
+
+fn remark(id: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","author":{{"login":"octocat"}},"body":"{id}","createdAt":"2026-11-24T10:00:00Z","lastEditedAt":null}}"#
+    )
+}
+
+fn conversation(id: &str, comments: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","path":"src/a.rs","line":3,"startLine":null,"originalLine":3,"originalStartLine":null,"diffSide":"RIGHT","subjectType":"LINE","isResolved":false,"isOutdated":false,"comments":{comments}}}"#
+    )
+}
+
+#[test]
+fn threads_and_their_comments_past_a_page_are_read_until_there_are_no_more() {
+    let (client, server) = serving(3, |body| {
+        let variables = &body["variables"];
+        let answer = match (variables["id"].as_str(), variables["after"].as_str()) {
+            (None, None) => {
+                let mut details: serde_json::Value =
+                    serde_json::from_str(DETAILS).expect("the fixture is JSON");
+                let long = conversation("T_one", &paged(&remark("opening"), Some("bW9yZQ")));
+                details["data"]["repository"]["pullRequest"]["reviewThreads"] =
+                    serde_json::from_str(&paged(&long, Some("dGhyZWFkcw")))
+                        .expect("the threads are JSON");
+                details.to_string()
+            }
+            (None, Some(_)) => {
+                let short = conversation("T_two", &paged(&remark("alone"), None));
+                format!(
+                    r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{}}}}}}}}}"#,
+                    paged(&short, None)
+                )
+            }
+            (Some(_), _) => format!(
+                r#"{{"data":{{"node":{{"comments":{}}}}}}}"#,
+                paged(&remark("fifty-first"), None)
+            ),
+        };
+        (200, answer)
+    });
+    let details = client.details(&sift(), 42).expect("the details read");
+    let asked = server.join().expect("the server answers");
+
+    let said: Vec<(&str, Vec<&str>)> = details
+        .threads
+        .iter()
+        .map(|thread| {
+            let comments = thread.comments.iter().map(|comment| comment.id.as_str()).collect();
+            (thread.id.as_str(), comments)
+        })
+        .collect();
+    assert_eq!(said, [("T_one", vec!["opening", "fifty-first"]), ("T_two", vec!["alone"])]);
+    assert_eq!(asked[1].body["variables"]["after"], "dGhyZWFkcw");
+    assert_eq!(asked[2].body["variables"]["id"], "T_one");
+    assert_eq!(asked[2].body["variables"]["after"], "bW9yZQ");
 }
 
 #[test]

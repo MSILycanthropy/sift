@@ -11,7 +11,22 @@ use crate::model::{
     Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, State, Thread,
 };
 
-const QUERY: &str = include_str!("details.graphql");
+const QUERY: &str = concat!(
+    include_str!("details.graphql"),
+    include_str!("entries.graphql"),
+    include_str!("conversations.graphql"),
+    include_str!("said.graphql"),
+);
+
+const TIMELINE: &str = concat!(include_str!("timeline.graphql"), include_str!("entries.graphql"));
+
+const THREADS: &str = concat!(
+    include_str!("threads.graphql"),
+    include_str!("conversations.graphql"),
+    include_str!("said.graphql"),
+);
+
+const REPLIES: &str = concat!(include_str!("replies.graphql"), include_str!("said.graphql"));
 
 const GHOST: &str = "ghost";
 
@@ -22,9 +37,72 @@ struct Variables<'repository> {
     number: u64,
 }
 
+#[derive(Serialize)]
+struct Onward<'repository> {
+    owner: &'repository str,
+    name: &'repository str,
+    number: u64,
+    after: String,
+}
+
 #[derive(Deserialize)]
 struct Data {
     repository: Hosted,
+}
+
+#[derive(Deserialize)]
+struct Continued {
+    repository: Resumed,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Resumed {
+    pull_request: Option<Rest>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Rest {
+    timeline_items: Option<Paged<Item>>,
+    review_threads: Option<Paged<Conversation>>,
+}
+
+#[derive(Serialize)]
+struct Within {
+    id: String,
+    after: String,
+}
+
+#[derive(Deserialize)]
+struct Replied {
+    node: Option<Replies>,
+}
+
+#[derive(Deserialize)]
+struct Replies {
+    comments: Option<Paged<Said>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Paged<Item> {
+    #[serde(default)]
+    page_info: PageInfo,
+    nodes: Vec<Item>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+impl PageInfo {
+    fn next(self) -> Option<String> {
+        self.end_cursor.filter(|_| self.has_next_page)
+    }
 }
 
 #[derive(Deserialize)]
@@ -80,8 +158,8 @@ struct Found {
     latest_opinionated_reviews: Nodes<Opinion>,
     review_requests: Nodes<Asked>,
     commits: Nodes<Pushed>,
-    review_threads: Nodes<Conversation>,
-    timeline_items: Nodes<Item>,
+    review_threads: Paged<Conversation>,
+    timeline_items: Paged<Item>,
 }
 
 #[derive(Deserialize)]
@@ -143,7 +221,7 @@ struct Conversation {
     subject_type: String,
     is_resolved: bool,
     is_outdated: bool,
-    comments: Nodes<Said>,
+    comments: Paged<Said>,
 }
 
 #[derive(Deserialize)]
@@ -242,15 +320,68 @@ impl Client {
             (hosted.squash_merge_allowed, MergeMethod::Squash),
             (hosted.rebase_merge_allowed, MergeMethod::Rebase),
         ];
-        let found = hosted.pull_request.ok_or_else(|| {
+        let mut found = hosted.pull_request.ok_or_else(|| {
             Error::NotFound(format!("{repository} has no pull request #{number}"))
         })?;
+        self.complete(repository, number, &mut found)?;
 
         let allowed = hosted.auto_merge_allowed && found.viewer_can_enable_auto_merge;
         let methods =
             methods.into_iter().filter(|(allowed, _)| *allowed).map(|(_, method)| method).collect();
 
         Ok(Details { auto_merge_allowed: allowed, ..found.into_model(methods)? })
+    }
+}
+
+impl Client {
+    fn complete(&self, repository: &Repository, number: u64, found: &mut Found) -> Result<()> {
+        let mut after = std::mem::take(&mut found.timeline_items.page_info).next();
+        while let Some(cursor) = after {
+            let rest = self.onward(TIMELINE, repository, number, cursor)?;
+            let Some(entries) = rest.and_then(|rest| rest.timeline_items) else {
+                break;
+            };
+            found.timeline_items.nodes.extend(entries.nodes);
+            after = entries.page_info.next();
+        }
+
+        let mut after = std::mem::take(&mut found.review_threads.page_info).next();
+        while let Some(cursor) = after {
+            let rest = self.onward(THREADS, repository, number, cursor)?;
+            let Some(threads) = rest.and_then(|rest| rest.review_threads) else {
+                break;
+            };
+            found.review_threads.nodes.extend(threads.nodes);
+            after = threads.page_info.next();
+        }
+
+        for thread in &mut found.review_threads.nodes {
+            let mut after = std::mem::take(&mut thread.comments.page_info).next();
+            while let Some(cursor) = after {
+                let within = Within { id: thread.id.clone(), after: cursor };
+                let replied: Replied = self.query(REPLIES, within)?;
+                let Some(comments) = replied.node.and_then(|replies| replies.comments) else {
+                    break;
+                };
+                thread.comments.nodes.extend(comments.nodes);
+                after = comments.page_info.next();
+            }
+        }
+
+        Ok(())
+    }
+
+    fn onward(
+        &self,
+        query: &str,
+        repository: &Repository,
+        number: u64,
+        after: String,
+    ) -> Result<Option<Rest>> {
+        let onward = Onward { owner: &repository.owner, name: &repository.name, number, after };
+        let continued: Continued = self.query(query, onward)?;
+
+        Ok(continued.repository.pull_request)
     }
 }
 
