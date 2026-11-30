@@ -66,8 +66,7 @@ pub struct Config {
     pub syntax_theme: Option<String>,
 }
 
-/// Sift's `config.toml`: its settings under `[diff]`, as Glean's file holds
-/// them too, and its keys under `[keys]`.
+/// Sift's `config.toml`: its settings under `[diff]`, and its keys under `[keys]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct File {

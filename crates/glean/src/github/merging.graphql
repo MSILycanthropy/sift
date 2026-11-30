@@ -1,5 +1,0 @@
-mutation Merging($pullRequest: ID!, $method: PullRequestMergeMethod!) {
-  mergePullRequest(input: { pullRequestId: $pullRequest, mergeMethod: $method }) {
-    clientMutationId
-  }
-}

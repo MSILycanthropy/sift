@@ -8,8 +8,8 @@ edition = "2024"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 
-# Versions every crate that uses them must agree on. Sift and Glean share
-# ratatui's types across the Review boundary, so it is pinned here once.
+# Versions every crate that uses them must agree on. The shared crates hand
+# ratatui's types to Sift, so it is pinned here once.
 [workspace.dependencies]
 clap = { version = "4.6.6", features = ["derive"] }
 gix = { version = "0.87.1", default-features = false }

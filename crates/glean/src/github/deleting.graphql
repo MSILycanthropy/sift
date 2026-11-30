@@ -1,5 +1,0 @@
-mutation Deleting($comment: ID!) {
-  deletePullRequestReviewComment(input: { id: $comment }) {
-    clientMutationId
-  }
-}

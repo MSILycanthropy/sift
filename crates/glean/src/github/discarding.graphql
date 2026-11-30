@@ -1,5 +1,0 @@
-mutation Discarding($review: ID!) {
-  deletePullRequestReview(input: { pullRequestReviewId: $review }) {
-    clientMutationId
-  }
-}

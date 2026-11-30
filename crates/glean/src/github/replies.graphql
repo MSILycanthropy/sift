@@ -1,9 +1,0 @@
-query Replies($id: ID!, $after: String) {
-  node(id: $id) {
-    ... on PullRequestReviewThread {
-      comments(first: 50, after: $after) {
-        ...Said
-      }
-    }
-  }
-}

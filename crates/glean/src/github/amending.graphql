@@ -1,5 +1,0 @@
-mutation Amending($comment: ID!, $body: String!) {
-  updateIssueComment(input: { id: $comment, body: $body }) {
-    clientMutationId
-  }
-}

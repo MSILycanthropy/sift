@@ -1,10 +1,10 @@
 ---
-source: tests/page.rs
+source: crates/settings/tests/page.rs
 expression: screen(&mut page)
 ---
   Settings   Keys
 
- Glean ────────────────────────────────────────────────────────────────────────────────────────
+ General ──────────────────────────────────────────────────────────────────────────────────────
    listing        open
    refresh        30
 

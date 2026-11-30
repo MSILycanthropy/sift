@@ -1,5 +1,0 @@
-mutation Replying($thread: ID!, $body: String!) {
-  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) {
-    clientMutationId
-  }
-}

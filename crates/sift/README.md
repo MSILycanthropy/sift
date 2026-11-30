@@ -59,8 +59,7 @@ After `e` the diff reloads, so you see your edit straight away.
 
 Sift reads its settings from `~/.config/sift/config.toml`, or from
 `$XDG_CONFIG_HOME/sift` if that's set. It's the same path on macOS. Settings go
-under `[diff]`, the same table Glean reads them from, so a `[diff]` block copies
-between the two files as it is. Every key is optional, so the file only needs
+under `[diff]`. Every key is optional, so the file only needs
 the ones you change:
 
 ```toml

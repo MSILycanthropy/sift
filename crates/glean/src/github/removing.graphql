@@ -1,5 +1,0 @@
-mutation Removing($comment: ID!) {
-  deleteIssueComment(input: { id: $comment }) {
-    clientMutationId
-  }
-}

@@ -23,7 +23,7 @@ enum Layout {
 }
 
 #[derive(Debug, clap::Args)]
-struct Glean {
+struct General {
     #[arg(long, value_enum, help = "Which pull requests to list first")]
     listing: Option<Listing>,
     #[arg(long, help = "Seconds between refreshes")]
@@ -81,7 +81,7 @@ fn values() -> Values {
 
 fn page() -> Page<Command> {
     let sections = vec![
-        Section { title: "Glean", path: Vec::new(), fields: config::fields::<Glean>() },
+        Section { title: "General", path: Vec::new(), fields: config::fields::<General>() },
         Section { title: "Diff", path: vec!["diff"], fields: config::fields::<Diff>() },
     ];
 

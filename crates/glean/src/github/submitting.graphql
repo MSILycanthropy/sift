@@ -1,5 +1,0 @@
-mutation Submitting($review: ID!, $event: PullRequestReviewEvent!, $body: String!) {
-  submitPullRequestReview(input: { pullRequestReviewId: $review, event: $event, body: $body }) {
-    clientMutationId
-  }
-}
