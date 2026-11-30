@@ -153,7 +153,7 @@ fn each_filter_searches_for_its_own_pull_requests() {
         (Filter::Closed, "is:closed"),
     ];
     for (filter, qualifiers) in cases {
-        let wanted = format!("repo:MSILycanthropy/sift is:pr {qualifiers} sort:updated-desc");
+        let wanted = format!("repo:MSILycanthropy/sift is:pr {qualifiers} sort:created-desc");
         assert_eq!(asked(filter).body["variables"]["search"], wanted.as_str(), "{filter:?}");
     }
 }

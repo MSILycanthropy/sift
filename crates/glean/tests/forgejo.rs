@@ -167,10 +167,7 @@ fn open_pull_requests_are_asked_for_most_recently_updated_first() {
     client.pull_requests(&kit(), Filter::Open, Page::ROWS, None).expect("the listing reads");
     let asked = server.join().expect("the server answers").remove(0);
 
-    assert_eq!(
-        asked.target,
-        "/api/v1/repos/tools/kit/pulls?state=open&sort=recentupdate&page=1&limit=20"
-    );
+    assert_eq!(asked.target, "/api/v1/repos/tools/kit/pulls?state=open&page=1&limit=20");
     assert!(!asked.headers.iter().any(|header| header.starts_with("authorization")));
 }
 

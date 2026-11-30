@@ -160,7 +160,7 @@ fn open_pull_requests_are_asked_for_most_recently_updated_first_with_their_parti
 
     assert_eq!(
         decoded(&asked.target),
-        r#"/repositories/tools/kit/pullrequests?q=state="OPEN"&sort=-updated_on&pagelen=20&page=1&fields=+values.participants,+values.reviewers"#
+        r#"/repositories/tools/kit/pullrequests?q=state="OPEN"&sort=-created_on&pagelen=20&page=1&fields=+values.participants,+values.reviewers"#
     );
     assert!(!asked.headers.iter().any(|header| header.starts_with("authorization")));
 }

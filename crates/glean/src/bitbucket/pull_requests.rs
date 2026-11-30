@@ -87,7 +87,7 @@ impl Client {
         let next = loop {
             let query = [
                 ("q", self.matching(filter)),
-                ("sort", "-updated_on".to_owned()),
+                ("sort", "-created_on".to_owned()),
                 ("pagelen", ROWS.to_string()),
                 ("page", page.to_string()),
                 ("fields", EXTRA.to_owned()),

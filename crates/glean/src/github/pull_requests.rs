@@ -99,7 +99,7 @@ impl Client {
         let variables = Variables {
             owner: repository.owner.clone(),
             name: repository.name.clone(),
-            search: format!("{} sort:updated-desc", search(repository, filter)),
+            search: format!("{} sort:created-desc", search(repository, filter)),
             first: rows.clamp(1, Page::MOST),
             after: after.map(Cursor::as_str),
         };

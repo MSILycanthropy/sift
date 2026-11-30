@@ -99,7 +99,6 @@ impl Client {
         let state = if filter == Filter::Closed { "closed" } else { "open" };
         let mut query = vec![
             ("state", state.to_owned()),
-            ("sort", "recentupdate".to_owned()),
             ("page", page.to_string()),
             ("limit", limit.to_string()),
         ];
