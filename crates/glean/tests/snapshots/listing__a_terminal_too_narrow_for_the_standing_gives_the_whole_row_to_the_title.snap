@@ -1,5 +1,6 @@
 ---
 source: crates/glean/tests/listing.rs
+assertion_line: 250
 expression: "screen(&mut listed(), 60, 12)"
 ---
    MSILycanthropy/sift                     4 pull requests
@@ -8,7 +9,7 @@ expression: "screen(&mut listed(), 60, 12)"
  ─╯        ╰───────────────────────────────────────────────
 
  ▌  Highlight with lumis, its themes, and no SQL  ● ●     ▐
- ▌   #42 opened 3 days ago by alice   branch-42 → main    ▐
+ ▌   #42 opened 3 days ago by alice   branch-42 → main  ·…▐
                                                            ▐
     Pair by similarity, not position
      #39 opened last week by bob   branch-39 → main

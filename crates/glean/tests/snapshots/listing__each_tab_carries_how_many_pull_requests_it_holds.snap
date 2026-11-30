@@ -1,5 +1,6 @@
 ---
 source: crates/glean/tests/listing.rs
+assertion_line: 434
 expression: "screen(&mut listing, 100, 8)"
 ---
    MSILycanthropy/sift                                                             4 pull requests
@@ -8,4 +9,4 @@ expression: "screen(&mut listing, 100, 8)"
  ─╯        ╰───────────────────────────────────────────────────────────────────────────────────────
 
  ▌  Highlight with lumis, its themes, and no SQL  ● ●                     +318 −204 ■■■■■   7  ▐
- ▌   #42 opened 3 days ago by alice   branch-42 → main                         syntax breaking
+ ▌   #42 opened 3 days ago by alice   branch-42 → main  ·  approved            syntax breaking

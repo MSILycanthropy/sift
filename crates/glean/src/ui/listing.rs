@@ -534,6 +534,9 @@ impl Listing {
         };
 
         let mut notes = Vec::new();
+        if standing.review_decision == Some(ReviewDecision::Approved) {
+            notes.push(("approved".to_owned(), self.colors.tints.added_text));
+        }
         if standing.mergeability == Mergeability::Conflicting {
             notes.push(("conflicts".to_owned(), self.colors.tints.removed_text));
         }
