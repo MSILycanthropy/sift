@@ -19,7 +19,21 @@ const TABS: u16 = 5;
 pub enum Tab {
     #[default]
     Conversation,
+    Commits,
     Files,
+}
+
+impl Tab {
+    pub const ALL: [Self; 3] = [Self::Conversation, Self::Commits, Self::Files];
+
+    #[must_use]
+    pub fn turned(self, forward: bool) -> Self {
+        let count = Self::ALL.len();
+        let now = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
+        let next = if forward { now + 1 } else { now + count - 1 };
+
+        Self::ALL[next % count]
+    }
 }
 
 /// What the top of a pull request's screens says: whose it is and where it
@@ -92,12 +106,13 @@ impl Heading {
         tabs::Tabs {
             tabs: vec![
                 tab(icon::CONVERSATION, "Conversation", self.pull_request.comments.to_string()),
-                tab(icon::COMMIT, "Commits", counted(self.commits)).inert(),
+                tab(icon::COMMIT, "Commits", counted(self.commits)),
                 tab(icon::CHECKS, "Checks", counted(self.checks)).inert(),
                 tab(icon::CHANGES_REQUESTED, "Files changed", files),
             ],
             chosen: match showing {
                 Tab::Conversation => 0,
+                Tab::Commits => 1,
                 Tab::Files => 3,
             },
             inset: MARGIN - 1,
@@ -125,6 +140,7 @@ impl Heading {
     pub fn tab_at(&self, area: Rect, column: u16, row: u16) -> Option<Tab> {
         match self.tabs(Tab::Conversation).at(Self::row(area), column, row) {
             Some(0) => Some(Tab::Conversation),
+            Some(1) => Some(Tab::Commits),
             Some(3) => Some(Tab::Files),
             _ => None,
         }

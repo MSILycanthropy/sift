@@ -2,6 +2,7 @@
 
 mod age;
 mod colors;
+mod commits;
 mod composer;
 mod conversation;
 mod discussion;
@@ -15,6 +16,7 @@ mod reviewing;
 
 pub use age::ago;
 pub use colors::Colors;
+pub use commits::Commits;
 pub use composer::{Composer, Subject, Written};
 pub use conversation::{Conversation, Keys, Landing};
 pub use discussion::{Discussion, Reading};

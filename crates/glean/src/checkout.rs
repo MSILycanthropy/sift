@@ -68,6 +68,16 @@ impl Checkout {
         Ok(Changes { comparison, changes, files })
     }
 
+    pub fn commit(&self, commit: &str) -> Result<Changes> {
+        let repository = sift::git::Repository::discover(&self.root)?;
+        let comparison =
+            Comparison { old: format!("{commit}^"), new: Snapshot::Revision(commit.to_owned()) };
+        let changes = repository.changes(&comparison)?;
+        let files = repository.files(&comparison)?;
+
+        Ok(Changes { comparison, changes, files })
+    }
+
     pub fn file(&self, comparison: &Comparison, path: &Path) -> Result<Content> {
         Ok(sift::git::Repository::discover(&self.root)?.file(comparison, path)?)
     }

@@ -277,6 +277,11 @@ impl Conversation {
             | Action::Close
             | Action::Delete
             | Action::Files
+            | Action::Commits
+            | Action::NextTab
+            | Action::PreviousTab
+            | Action::Open
+            | Action::Copy
             | Action::Browse
             | Action::Reload
             | Action::Palette

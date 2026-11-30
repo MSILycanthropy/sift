@@ -27,6 +27,11 @@ pub enum Action {
     Draft,
     Close,
     Files,
+    Commits,
+    NextTab,
+    PreviousTab,
+    Open,
+    Copy,
     Browse,
     Reload,
     Palette,
@@ -39,19 +44,35 @@ pub enum Action {
 /// The condition that holds while the cursor is on a thread.
 pub const THREAD: &str = "on a thread";
 
+/// The condition that holds while the list of commits is showing.
+pub const COMMITS: &str = "on the commits";
+
 /// The sections the page's keys are listed under, in order.
 pub const SECTIONS: [&str; 2] = ["General", "Conversation"];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 11] = [
+pub const HINTED: [&str; 12] = [
     "reply",
     "resolve-thread",
     "submit-review",
     "next-entry",
     "fold-entry",
     "comment",
+    "next-tab",
     "files-changed",
     "resolved-threads",
+    "open-in-browser",
+    "reload",
+    "back",
+];
+
+/// The commands the footer names while the list of commits is showing.
+pub const LISTED: [&str; 8] = [
+    "open-commit",
+    "copy-commit",
+    "next-entry",
+    "next-tab",
+    "files-changed",
     "open-in-browser",
     "reload",
     "back",
@@ -62,7 +83,10 @@ pub fn keymap() -> Result<Keymap<Action>> {
 
     Ok(keymap! {
         "General" {
-            "files-changed" => A::Files, "Files changed", ["Tab", "S-Tab", "f"], hint: "files";
+            "next-tab" => A::NextTab, "Next tab", ["Tab"], hint: "tab";
+            "previous-tab" => A::PreviousTab, "Previous tab", ["S-Tab"];
+            "files-changed" => A::Files, "Files changed", ["f"], hint: "files";
+            "commits" => A::Commits, "Commits", [];
             "palette" => A::Palette, "Command palette", [":", "C-t"];
             "reload" => A::Reload, "Reload from GitHub", ["r", "F5"], hint: "reload";
             "open-in-browser" => A::Browse, "Open in the browser", ["o", "gx"], hint: "browser";
@@ -81,6 +105,8 @@ pub fn keymap() -> Result<Keymap<Action>> {
             "first-entry" => A::Top, "First entry", ["gg", "Home"];
             "last-entry" => A::Bottom, "Last entry", ["G", "End"];
             "fold-entry" => A::Fold, "Fold or unfold", ["Enter"], hint: "fold";
+            "open-commit" => A::Open, "Open the commit's diff", ["Enter"], hint: "open", when: COMMITS;
+            "copy-commit" => A::Copy, "Copy the commit's id", ["y"], hint: "copy", when: COMMITS;
             "resolved-threads" => A::Resolved, "Show or hide resolved threads", ["u"], hint: "resolved";
             "comment" => A::Comment, "Comment on the pull request", ["c"], hint: "comment";
             "reply" => A::Reply, "Reply to the thread", ["r"], hint: "reply", when: THREAD;

@@ -12,6 +12,10 @@ use sift::command::{self, Command};
 pub enum Action {
     Diff(Command),
     Conversation,
+    NextTab,
+    PreviousTab,
+    NextCommit,
+    PreviousCommit,
     Reply,
     Resolve,
     Comment,
@@ -37,7 +41,8 @@ pub enum Target {
 }
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 12] = [
+pub const HINTED: [&str; 13] = [
+    "next-commit",
     "reply",
     "resolve-thread",
     "next-hunk",
@@ -48,12 +53,26 @@ pub const HINTED: [&str; 12] = [
     "toggle-file-list",
     "find-file",
     "toggle-layout",
-    "conversation",
+    "next-tab",
     "back",
 ];
 
 /// The condition that holds while the cursor is on a thread.
 pub const THREAD: &str = "on a thread";
+
+/// The condition that holds while the diff is of one commit alone.
+pub const COMMIT: &str = "in a commit";
+
+/// The commands a commit's diff leaves out, since it is only for reading.
+pub const WRITING: [&str; 7] = [
+    "reply",
+    "resolve-thread",
+    "delete-comment",
+    "comment-on-line",
+    "submit-review",
+    "approve",
+    "toggle-viewed",
+];
 
 /// The keys Sift moves between files with that Glean moves between a pull
 /// request's tabs with instead.
@@ -64,7 +83,11 @@ pub fn keymap() -> Result<Keymap<Action>> {
 
     let own = keymap! {
         "General" {
-            "conversation" => A::Conversation, "Conversation", ["Tab", "S-Tab"], hint: "conversation";
+            "next-tab" => A::NextTab, "Next tab", ["Tab"], hint: "tab";
+            "previous-tab" => A::PreviousTab, "Previous tab", ["S-Tab"];
+            "conversation" => A::Conversation, "Conversation", [];
+            "next-commit" => A::NextCommit, "Next commit", ["]g"], hint: "commit", when: COMMIT;
+            "previous-commit" => A::PreviousCommit, "Previous commit", ["[g"], when: COMMIT;
             "palette" => A::Palette, "Command palette", [":", "C-t"];
             "back" => A::Back, "Back to the list", ["q", "Esc"], hint: "back", pinned: true;
             "open-in-browser" => A::Browse, "Open in the browser", ["gx"];

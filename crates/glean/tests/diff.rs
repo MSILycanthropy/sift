@@ -34,8 +34,8 @@ fn sifts_keys_and_gleans_own_live_in_one_keymap() {
 
 #[test]
 fn tab_and_shift_tab_leave_sifts_files_for_the_pull_requests_tabs() {
-    assert_eq!(pressed("Tab", &[]), command(Action::Conversation));
-    assert_eq!(pressed("S-Tab", &[]), command(Action::Conversation));
+    assert_eq!(pressed("Tab", &[]), command(Action::NextTab));
+    assert_eq!(pressed("S-Tab", &[]), command(Action::PreviousTab));
 }
 
 #[test]
@@ -101,4 +101,19 @@ fn a_number_typed_into_the_palette_offers_to_go_to_that_line() {
 #[test]
 fn control_comma_opens_the_settings_from_the_diff() {
     assert_eq!(pressed("C-,", &[]), command(Action::Settings));
+}
+
+#[test]
+fn in_a_commit_the_bracket_g_keys_step_between_commits_and_elsewhere_do_not() {
+    assert_eq!(pressed("]g", &[diff::COMMIT]), command(Action::NextCommit));
+    assert_eq!(pressed("[g", &[diff::COMMIT]), command(Action::PreviousCommit));
+    assert_ne!(pressed("]g", &[]), command(Action::NextCommit));
+}
+
+#[test]
+fn every_command_a_commits_diff_leaves_out_exists() {
+    let keymap = diff::keymap().expect("the diff's keys do not clash");
+    for name in diff::WRITING {
+        assert!(keymap.names().any(|known| known == name), "{name}");
+    }
 }

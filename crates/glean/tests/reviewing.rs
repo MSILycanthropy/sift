@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use glean::checkout::Changes;
 use glean::diff;
 use glean::model::{Branch, Comment, Placement, PullRequest, Repository, Role, State, Thread};
-use glean::ui::{Asked, Colors, Heading, Reading, Reviewing};
+use glean::ui::{Asked, Colors, Heading, Reading, Reviewing, Tab};
 use jiff::{SignedDuration, Timestamp};
 use keys::{Key, Sequence};
 use ratatui::buffer::Buffer;
@@ -130,13 +130,13 @@ fn escape_lets_go_of_a_selection_before_it_goes_back() {
 }
 
 #[test]
-fn tab_and_shift_tab_ask_for_the_conversation() {
-    assert_eq!(press(&mut reviewing(), "Tab"), Asked::Conversation);
-    assert_eq!(press(&mut reviewing(), "S-Tab"), Asked::Conversation);
+fn tab_and_shift_tab_ask_for_the_tab_after_and_the_tab_before() {
+    assert_eq!(press(&mut reviewing(), "Tab"), Asked::Turn(true));
+    assert_eq!(press(&mut reviewing(), "S-Tab"), Asked::Turn(false));
 }
 
 #[test]
-fn a_click_on_the_conversation_tab_asks_for_the_conversation() {
+fn a_click_on_another_tab_asks_for_it_and_one_on_the_tab_showing_asks_for_nothing() {
     let mut reviewing = reviewing();
     let click = |column, row| MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -145,7 +145,14 @@ fn a_click_on_the_conversation_tab_asks_for_the_conversation() {
         modifiers: KeyModifiers::NONE,
     };
 
-    assert_eq!(reviewing.mouse(click(6, 5)).expect("the click is taken"), Asked::Conversation);
+    assert_eq!(
+        reviewing.mouse(click(6, 5)).expect("the click is taken"),
+        Asked::Show(Tab::Conversation)
+    );
+    assert_eq!(
+        reviewing.mouse(click(26, 5)).expect("the click is taken"),
+        Asked::Show(Tab::Commits)
+    );
     assert_eq!(reviewing.mouse(click(60, 5)).expect("the click is taken"), Asked::Nothing);
 }
 
@@ -525,4 +532,18 @@ fn the_approve_button_is_lit_while_the_mouse_is_over_it() {
 #[test]
 fn control_comma_asks_for_the_settings() {
     assert_eq!(press(&mut reviewing(), "C-,"), Asked::Settings);
+}
+
+#[test]
+fn a_commits_diff_names_the_commit_steps_to_its_neighbours_and_offers_no_approval() {
+    let mut reviewing = reviewing();
+    assert_eq!(press(&mut reviewing, "]g"), Asked::Nothing);
+    assert!(screen(&mut reviewing, 100, 18).contains("Approve"));
+
+    reviewing.inspect("commit 2/3 abc1234 Change the total");
+    assert_eq!(press(&mut reviewing, "]g"), Asked::Step(true));
+    assert_eq!(press(&mut reviewing, "[g"), Asked::Step(false));
+    let drawn = screen(&mut reviewing, 100, 18);
+    assert!(drawn.contains("commit 2/3 abc1234 Change the total · 2 files"), "{drawn}");
+    assert!(!drawn.contains("Approve"), "{drawn}");
 }

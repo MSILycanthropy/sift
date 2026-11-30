@@ -291,12 +291,13 @@ fn a_review_asked_of_someone_github_does_not_name_is_just_a_review_asked_for() {
 }
 
 #[test]
-fn a_click_on_a_tab_names_it_and_the_ones_that_do_not_open_name_nothing() {
+fn a_click_on_a_tab_names_it_and_the_one_that_does_not_open_names_nothing() {
     let mut page = loaded();
     let _ = screen(&mut page, 120, 30);
 
     assert_eq!(page.tab_at(6, 5), Some(Tab::Conversation));
-    assert_eq!(page.tab_at(30, 5), None);
+    assert_eq!(page.tab_at(30, 5), Some(Tab::Commits));
+    assert_eq!(page.tab_at(44, 5), None);
     assert_eq!(page.tab_at(60, 5), Some(Tab::Files));
     assert_eq!(page.tab_at(60, 4), None);
 }

@@ -179,3 +179,20 @@ fn a_directory_that_is_not_a_clone_of_the_repository_is_refused() {
     assert!(matches!(refused, Error::NotAClone { .. }));
     assert!(Checkout::of(&std::env::temp_dir(), &sift()).is_err());
 }
+
+#[test]
+fn a_commits_changes_are_that_commit_against_the_one_before_it() {
+    let fixture = fixture("commit");
+    client(&fixture)
+        .fetch(&fixture.clone, &sift(), &fixture.pull_request)
+        .expect("the fetch works");
+    let checkout = Checkout::of(&fixture.clone, &sift()).expect("the clone is of sift");
+    let head = &fixture.pull_request.head.commit;
+    let read = checkout.commit(head).expect("the commit reads");
+
+    let changed: Vec<(Status, PathBuf)> =
+        read.changes.iter().map(|change| (change.status, change.path.clone())).collect();
+    assert_eq!(changed, [(Status::Added, PathBuf::from("new.rs"))]);
+    assert_eq!(read.comparison.old, format!("{head}^"));
+    assert_eq!(read.comparison.new, Snapshot::Revision(head.clone()));
+}

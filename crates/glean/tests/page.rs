@@ -24,8 +24,8 @@ fn the_pages_keys_walk_the_timeline_and_lead_on_to_the_files() {
     assert_eq!(pressed("j"), command(Action::Next));
     assert_eq!(pressed("Enter"), command(Action::Fold));
     assert_eq!(pressed("u"), command(Action::Resolved));
-    assert_eq!(pressed("Tab"), command(Action::Files));
-    assert_eq!(pressed("S-Tab"), command(Action::Files));
+    assert_eq!(pressed("Tab"), command(Action::NextTab));
+    assert_eq!(pressed("S-Tab"), command(Action::PreviousTab));
     assert_eq!(pressed("f"), command(Action::Files));
 }
 
@@ -95,4 +95,32 @@ fn shift_s_submits_the_review_anywhere_and_shift_d_deletes_only_on_a_thread() {
 #[test]
 fn control_comma_opens_the_settings_from_a_pull_requests_page() {
     assert_eq!(pressed("C-,"), command(Action::Settings));
+}
+
+#[test]
+fn on_the_commits_enter_opens_one_and_y_copies_its_id() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    let press = |keys: &str, holding: &[&str]| {
+        let sequence: Sequence = keys.parse().expect("the test spells its keys right");
+        let mut pending = Pending::default();
+        let mut last = Pressed::Nothing;
+        for key in sequence.keys() {
+            last = keymap.press(&mut pending, *key, holding);
+        }
+
+        last
+    };
+
+    assert_eq!(press("Enter", &[page::COMMITS]), command(Action::Open));
+    assert_eq!(press("y", &[page::COMMITS]), command(Action::Copy));
+    assert_eq!(press("Enter", &[]), command(Action::Fold));
+    assert_eq!(press("y", &[]), Pressed::Nothing);
+}
+
+#[test]
+fn every_command_the_commits_footer_names_exists() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    for name in page::LISTED {
+        assert!(keymap.names().any(|known| known == name), "{name}");
+    }
 }

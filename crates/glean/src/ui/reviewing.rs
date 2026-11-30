@@ -33,7 +33,9 @@ const YOURSELF: &str = "yourself";
 pub enum Asked {
     #[default]
     Nothing,
-    Conversation,
+    Show(Tab),
+    Turn(bool),
+    Step(bool),
     Back,
     Quit,
     Browse,
@@ -88,6 +90,7 @@ pub struct Reviewing {
     notice: Option<String>,
     area: Rect,
     tints: Tints,
+    commit: Option<String>,
 }
 
 impl Reviewing {
@@ -116,7 +119,12 @@ impl Reviewing {
             notice: None,
             area: Rect::default(),
             tints,
+            commit: None,
         })
+    }
+
+    pub fn inspect(&mut self, commit: impl Into<String>) {
+        self.commit = Some(commit.into());
     }
 
     pub fn present(&mut self, presentation: Presentation) -> Result<()> {
@@ -223,8 +231,9 @@ impl Reviewing {
         }
         let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left);
         let tab = self.heading.tab_at(self.area, mouse.column, mouse.row).filter(|_| pressed);
-        if tab == Some(Tab::Conversation) {
-            return Ok(Asked::Conversation);
+        let showing = if self.commit.is_some() { Tab::Commits } else { Tab::Files };
+        if let Some(tab) = tab.filter(|tab| *tab != showing) {
+            return Ok(Asked::Show(tab));
         }
         if pressed && self.button.contains(Position::new(mouse.column, mouse.row)) {
             return Ok(Asked::Approve);
@@ -244,7 +253,11 @@ impl Reviewing {
             Action::Palette => self.pick(COMMANDS, diff::commands(&self.keymap, &holding)),
             Action::GoToLine => self.pick(LINES, diff::commands(&self.keymap, &holding)),
             Action::FindFile => self.pick(FILES, diff::files(self.review.paths(), &self.files)),
-            Action::Conversation => return Ok(Asked::Conversation),
+            Action::Conversation => return Ok(Asked::Show(Tab::Conversation)),
+            Action::NextTab => return Ok(Asked::Turn(true)),
+            Action::PreviousTab => return Ok(Asked::Turn(false)),
+            Action::NextCommit => return Ok(Asked::Step(true)),
+            Action::PreviousCommit => return Ok(Asked::Step(false)),
             Action::Reply | Action::Resolve | Action::Delete => return Ok(self.thread(action)),
             Action::Comment => return Ok(self.comment()),
             Action::Submit => return Ok(Asked::Submit),
@@ -263,6 +276,9 @@ impl Reviewing {
         let mut holding = self.review.holding();
         if self.under().is_some() {
             holding.push(diff::THREAD);
+        }
+        if self.commit.is_some() {
+            holding.push(diff::COMMIT);
         }
 
         holding
@@ -392,9 +408,10 @@ impl Reviewing {
             1 => format!("{} · 1 outdated thread", self.review.status()),
             outdated => format!("{} · {outdated} outdated threads", self.review.status()),
         };
-        let status = match self.pending() {
-            0 => status,
-            pending => format!("{status} · review pending ({pending})"),
+        let status = match (&self.commit, self.pending()) {
+            (Some(commit), _) => format!("{commit} · {status}"),
+            (None, 0) => status,
+            (None, pending) => format!("{status} · review pending ({pending})"),
         };
         let footer = Footer {
             status: Line::raw(status),
@@ -416,8 +433,12 @@ impl Widget for &mut Reviewing {
         ])
         .areas(area);
         self.area = area;
-        self.heading.draw(Tab::Files, top, buffer);
-        self.button = self.approve(top, buffer);
+        let showing = if self.commit.is_some() { Tab::Commits } else { Tab::Files };
+        self.heading.draw(showing, top, buffer);
+        self.button = match self.commit {
+            Some(_) => Rect::default(),
+            None => self.approve(top, buffer),
+        };
         (&mut self.review).render(above, buffer);
         (&self.footer()).render(bottom, buffer);
         (&self.palette).render(area, buffer);

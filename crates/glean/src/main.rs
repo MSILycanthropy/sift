@@ -15,13 +15,14 @@ use glean::diff;
 use glean::forge::{Feature, Features, Forge, Page};
 use glean::frame::{self, Action};
 use glean::model::{
-    Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository, Standing, State, Verdict,
+    Activity, Commit, Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository,
+    Standing, State, Verdict,
 };
 use glean::page;
 use glean::requests::{Request, Requests};
 use glean::ui::{
-    Asked, Colors, Composer, Conversation, Heading, Keys, Landing, Listing, Reviewing, Subject,
-    Tab, Written,
+    Asked, Colors, Commits, Composer, Conversation, Heading, Keys, Landing, Listing, Reviewing,
+    Subject, Tab, Written,
 };
 use hints::Footer;
 use host::{Event, Session};
@@ -130,6 +131,7 @@ enum Message {
     Counted(glean::forge::Result<Counts>),
     Detailed(String, glean::forge::Result<Details>),
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
+    Inspected(String, usize, std::result::Result<Changes, String>),
     Viewed(String, std::result::Result<Vec<PathBuf>, String>),
     Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
     Wrote { id: String, done: &'static str, refused: Option<String>, after: After },
@@ -205,7 +207,8 @@ fn list(arguments: Arguments) -> Result<()> {
         viewer: None,
         paging,
         page: None,
-        files: false,
+        tab: Tab::Conversation,
+        commit: None,
         opening: None,
         reviewing: None,
         comparison: None,
@@ -258,6 +261,11 @@ fn route(
 
             Ok(false)
         }
+        Message::Terminal(Event::Key(key))
+            if screen.inspecting() && screen.composer.is_none() && !screen.choosing.is_open() =>
+        {
+            screen.inspect(key, session, loader)
+        }
         message => handle(message, screen, loader, session),
     }
 }
@@ -283,11 +291,12 @@ fn handle(
             return screen.review(key, session, loader);
         }
         Message::Terminal(Event::Key(key)) if screen.page.is_some() => {
-            return Ok(screen.paged(key, loader));
+            return Ok(screen.paged(key, session, loader));
         }
         Message::Terminal(Event::Mouse(mouse)) => screen.moused(mouse, loader)?,
         Message::Detailed(id, detailed) => screen.detailed(&id, detailed)?,
         Message::Opened(pull_request, opened) => screen.opened(*pull_request, opened)?,
+        Message::Inspected(id, index, inspected) => screen.inspected(&id, index, inspected)?,
         Message::Viewed(id, viewed) => screen.viewed(id, viewed),
         Message::Marked { id, path, viewed, refused } => {
             if let Some(reviewing) =
@@ -440,6 +449,21 @@ impl Loader {
             .expect("the open thread cannot fail to start");
     }
 
+    fn inspect(&self, pull_request: PullRequest, checkout: Checkout, index: usize, commit: String) {
+        let (client, repository, sender) =
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
+        thread::Builder::new()
+            .name("inspect".to_owned())
+            .spawn(move || {
+                let inspected = client
+                    .fetch(checkout.root(), &repository, &pull_request)
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| checkout.commit(&commit).map_err(|error| error.to_string()));
+                let _ = sender.send(Message::Inspected(pull_request.id, index, inspected));
+            })
+            .expect("the inspect thread cannot fail to start");
+    }
+
     fn detail(&self, pull_request: &PullRequest) {
         let (client, repository, sender) =
             (self.forge.clone(), self.repository.clone(), self.sender.clone());
@@ -567,6 +591,7 @@ fn tick(sender: Sender<Message>, interval: Duration) {
 /// and the keys pressed so far.
 struct Viewing {
     conversation: Conversation,
+    commits: Commits,
     palette: Picker<page::Action>,
     pending: Pending,
     notice: Option<String>,
@@ -602,6 +627,14 @@ struct Settings {
     applied: Config,
 }
 
+/// One commit's diff on screen: which commit of the pull request it is, and
+/// what it is compared against.
+struct Inspecting {
+    index: usize,
+    reviewing: Reviewing,
+    comparison: Comparison,
+}
+
 /// What every diff Glean opens is drawn with.
 struct Diff {
     keymap: Keymap<diff::Action>,
@@ -627,7 +660,8 @@ struct Screen {
     viewer: Option<String>,
     paging: Keymap<page::Action>,
     page: Option<Viewing>,
-    files: bool,
+    tab: Tab,
+    commit: Option<Inspecting>,
     opening: Option<String>,
     reviewing: Option<Reviewing>,
     comparison: Option<Comparison>,
@@ -643,34 +677,41 @@ struct Screen {
 
 impl Screen {
     fn moused(&mut self, mouse: MouseEvent, loader: &mut Loader) -> Result<()> {
-        if self.reviewing() {
-            let asked = match &mut self.reviewing {
-                Some(reviewing) => reviewing.mouse(mouse)?,
-                None => Asked::Nothing,
+        if self.inspecting() || self.reviewing() {
+            let asked = match (&mut self.commit, &mut self.reviewing) {
+                (Some(open), _) if self.tab == Tab::Commits => open.reviewing.mouse(mouse)?,
+                (_, Some(reviewing)) => reviewing.mouse(mouse)?,
+                _ => Asked::Nothing,
             };
             match asked {
-                Asked::Conversation => self.files = false,
+                Asked::Show(tab) => self.show(tab, loader),
                 Asked::Approve => self.write_on(Subject::Review(Verdict::Approve)),
                 _ => {}
             }
             return Ok(());
         }
         if let Some(page) = &mut self.page {
-            let mut files = false;
+            let listing = self.tab == Tab::Commits;
+            let mut shown = None;
             let mut pressed = None;
             match mouse.kind {
+                MouseEventKind::ScrollDown if listing => page.commits.run(page::Action::Next),
+                MouseEventKind::ScrollUp if listing => page.commits.run(page::Action::Previous),
+                MouseEventKind::Down(MouseButton::Left) if listing => {
+                    shown = page.commits.tab_at(mouse.column, mouse.row);
+                    page.commits.click(mouse.column, mouse.row);
+                }
                 MouseEventKind::Moved => page.conversation.hover(mouse.column, mouse.row),
                 MouseEventKind::ScrollDown => page.conversation.run(page::Action::Next),
                 MouseEventKind::ScrollUp => page.conversation.run(page::Action::Previous),
                 MouseEventKind::Down(MouseButton::Left) => {
-                    let clicked = page.conversation.tab_at(mouse.column, mouse.row);
-                    files = clicked == Some(Tab::Files);
+                    shown = page.conversation.tab_at(mouse.column, mouse.row);
                     pressed = page.conversation.click(mouse.column, mouse.row);
                 }
                 _ => {}
             }
-            if files {
-                self.files(loader);
+            if let Some(tab) = shown.filter(|tab| *tab != self.tab) {
+                self.show(tab, loader);
             }
             self.acted(pressed, None, loader);
             return Ok(());
@@ -690,7 +731,9 @@ impl Screen {
     }
 
     fn tell(&mut self, notice: String) {
-        if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
+        if let Some(open) = self.commit.as_mut().filter(|_| self.tab == Tab::Commits) {
+            open.reviewing.notify(notice);
+        } else if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.tab == Tab::Files) {
             reviewing.notify(notice);
         } else if let Some(page) = &mut self.page {
             page.notice = Some(notice);
@@ -714,7 +757,9 @@ impl Screen {
             composer.paste(text);
         } else if self.choosing.is_open() {
             searched(&mut self.choosing, text);
-        } else if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
+        } else if let Some(open) = self.commit.as_mut().filter(|_| self.tab == Tab::Commits) {
+            open.reviewing.paste(text);
+        } else if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.tab == Tab::Files) {
             reviewing.paste(text);
         } else if let Some(page) = &mut self.page {
             searched(&mut page.palette, text);
@@ -735,7 +780,7 @@ impl Screen {
         let applied = config(&self.flags)?;
         let Keymaps { list, page, diff } =
             self.bases.bound(&Rebindings::default(), &self.features)?;
-        let keymap = if self.reviewing() {
+        let keymap = if self.reviewing() || self.inspecting() {
             diff.map(|_| ())
         } else if self.page.is_some() {
             page.map(|_| ())
@@ -794,6 +839,9 @@ impl Screen {
         if let Some(reviewing) = &mut self.reviewing {
             reviewing.present(presentation)?;
         }
+        if let Some(open) = &mut self.commit {
+            open.reviewing.present(presentation)?;
+        }
         if let Some(page) = &mut self.page {
             page.conversation.present(presentation);
         }
@@ -814,6 +862,11 @@ impl Screen {
         self.keymap = bound.list;
         self.paging = bound.page;
         self.diff.keymap = bound.diff.clone();
+        if let Some(open) = &mut self.commit {
+            let reading =
+                bound.diff.clone().retain(|binding| !diff::WRITING.contains(&binding.name));
+            open.reviewing.rebind(reading);
+        }
         if let Some(reviewing) = &mut self.reviewing {
             reviewing.rebind(bound.diff);
         }
@@ -1047,11 +1100,29 @@ impl Screen {
     }
 
     fn reviewing(&self) -> bool {
-        self.files && self.reviewing.is_some()
+        self.tab == Tab::Files && self.reviewing.is_some()
+    }
+
+    fn inspecting(&self) -> bool {
+        self.tab == Tab::Commits && self.commit.is_some()
+    }
+
+    fn leave(&mut self) {
+        self.page = None;
+        self.reviewing = None;
+        self.commit = None;
+        self.tab = Tab::Conversation;
+    }
+
+    fn show(&mut self, tab: Tab, loader: &Loader) {
+        match tab {
+            Tab::Files => self.files(loader),
+            Tab::Conversation | Tab::Commits => self.tab = tab,
+        }
     }
 
     fn waiting(&self) -> bool {
-        if self.reviewing() {
+        if self.reviewing() || self.inspecting() {
             return false;
         }
         match &self.page {
@@ -1117,7 +1188,10 @@ impl Screen {
         conversation.present(self.diff.presentation);
         conversation.support(self.features.clone());
         conversation.label(self.labels());
+        self.commit = None;
+        self.tab = Tab::Conversation;
         self.page = Some(Viewing {
+            commits: Commits::new(conversation.heading()),
             conversation,
             palette: Picker::new(self.tints.picker()),
             pending: Pending::default(),
@@ -1133,7 +1207,18 @@ impl Screen {
             return Ok(());
         }
         match detailed {
-            Ok(details) => page.conversation.load(details),
+            Ok(details) => {
+                let commits: Vec<Commit> = details
+                    .timeline
+                    .iter()
+                    .filter_map(|activity| match activity {
+                        Activity::Commit(commit) => Some(commit.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                page.conversation.load(details);
+                page.commits.list(page.conversation.heading(), commits);
+            }
             Err(error) => {
                 page.notice = page.conversation.fail(error.to_string());
                 return Ok(());
@@ -1148,7 +1233,7 @@ impl Screen {
         Ok(())
     }
 
-    fn paged(&mut self, key: KeyEvent, loader: &Loader) -> bool {
+    fn paged(&mut self, key: KeyEvent, session: &mut Session, loader: &Loader) -> bool {
         let Some(page) = &mut self.page else {
             return false;
         };
@@ -1164,13 +1249,180 @@ impl Screen {
                 Outcome::Closed | Outcome::Nothing => (None, None),
             }
         } else {
-            let holding = page.conversation.holding();
+            let holding = match self.tab {
+                Tab::Commits => vec![page::COMMITS],
+                _ => page.conversation.holding(),
+            };
             match self.paging.press(&mut page.pending, Key::from(key), &holding) {
                 Pressed::Command { command, count } => (Some(command), count),
                 Pressed::Pending | Pressed::Nothing => (None, None),
             }
         };
-        self.acted(action, count, loader)
+        match action {
+            Some(page::Action::NextTab) => self.show(self.tab.turned(true), loader),
+            Some(page::Action::PreviousTab) => self.show(self.tab.turned(false), loader),
+            Some(page::Action::Commits) => self.show(Tab::Commits, loader),
+            Some(action)
+                if self.tab == Tab::Commits && self.listed(action, count, session, loader) => {}
+            action => return self.acted(action, count, loader),
+        }
+
+        false
+    }
+
+    fn listed(
+        &mut self,
+        action: page::Action,
+        count: Option<usize>,
+        session: &mut Session,
+        loader: &Loader,
+    ) -> bool {
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        match action {
+            page::Action::Next | page::Action::Previous => {
+                for _ in 0..count.unwrap_or(1) {
+                    page.commits.run(action);
+                }
+            }
+            page::Action::HalfPageDown
+            | page::Action::HalfPageUp
+            | page::Action::PageDown
+            | page::Action::PageUp
+            | page::Action::Top
+            | page::Action::Bottom => page.commits.run(action),
+            page::Action::Open | page::Action::Fold => {
+                if let Some((index, _)) = page.commits.selected() {
+                    self.step(index, loader);
+                }
+            }
+            page::Action::Copy => {
+                if let Some((_, commit)) = page.commits.selected() {
+                    page.notice = Some(match session.copy(&commit.id) {
+                        Ok(()) => format!("copied {}", commit.id),
+                        Err(error) => error.to_string(),
+                    });
+                }
+            }
+            _ => return false,
+        }
+
+        true
+    }
+
+    fn step(&mut self, index: usize, loader: &Loader) {
+        let Some(page) = &mut self.page else {
+            return;
+        };
+        let Some(commit) = page.commits.get(index).map(|commit| commit.id.clone()) else {
+            self.tell("there is no commit that way".to_owned());
+            return;
+        };
+        match &self.checkout {
+            Ok(checkout) => {
+                let pull_request = page.conversation.pull_request().clone();
+                loader.inspect(pull_request, checkout.clone(), index, commit);
+            }
+            Err(reason) => {
+                let reason = reason.clone();
+                page.notice = Some(reason.clone());
+                self.tell(reason);
+            }
+        }
+    }
+
+    fn inspected(
+        &mut self,
+        id: &str,
+        index: usize,
+        inspected: std::result::Result<Changes, String>,
+    ) -> Result<()> {
+        let Some(page) =
+            self.page.as_mut().filter(|page| page.conversation.pull_request().id == id)
+        else {
+            return Ok(());
+        };
+        let changes = match inspected {
+            Ok(changes) => changes,
+            Err(reason) => {
+                page.notice = Some(reason.clone());
+                self.tell(reason);
+                return Ok(());
+            }
+        };
+        let Some(commit) = page.commits.get(index) else {
+            return Ok(());
+        };
+        let short: String = commit.id.chars().take(7).collect();
+        let named =
+            format!("commit {}/{} {short} {}", index + 1, page.commits.len(), commit.headline);
+        let comparison = changes.comparison.clone();
+        let mut reviewing = Reviewing::new(
+            page.conversation.heading(),
+            changes,
+            self.diff.presentation,
+            self.diff.theme.clone(),
+            self.diff.keymap.clone().retain(|binding| !diff::WRITING.contains(&binding.name)),
+        )?;
+        reviewing.inspect(named);
+        page.commits.go(index);
+        page.notice = None;
+        self.commit = Some(Inspecting { index, reviewing, comparison });
+        self.tab = Tab::Commits;
+
+        Ok(())
+    }
+
+    fn inspect(&mut self, key: KeyEvent, session: &mut Session, loader: &Loader) -> Result<bool> {
+        let Some(open) = &mut self.commit else {
+            return Ok(false);
+        };
+        let index = open.index;
+        match open.reviewing.key(Key::from(key))? {
+            Asked::Nothing | Asked::Mark { .. } => {}
+            Asked::Show(tab) => self.show(tab, loader),
+            Asked::Turn(forward) => self.show(Tab::Commits.turned(forward), loader),
+            Asked::Step(true) => self.step(index + 1, loader),
+            Asked::Step(false) => self.step(index.wrapping_sub(1), loader),
+            Asked::Back => self.commit = None,
+            Asked::Quit => return Ok(true),
+            Asked::Settings => self.configure(Pane::Settings),
+            Asked::Keys => self.configure(Pane::Keys),
+            Asked::Browse => {
+                let opened = open::that_detached(&open.reviewing.pull_request().url);
+                open.reviewing.notify(match opened {
+                    Ok(()) => "opened in the browser".to_owned(),
+                    Err(error) => format!("could not open the browser: {error}"),
+                });
+            }
+            Asked::Copy(text) => open.reviewing.notify(match session.copy(&text) {
+                Ok(()) => format!("copied {text}"),
+                Err(error) => error.to_string(),
+            }),
+            Asked::Peek { path, line } => {
+                let read = match &self.checkout {
+                    Ok(checkout) => {
+                        checkout.file(&open.comparison, &path).map_err(|error| error.to_string())
+                    }
+                    Err(reason) => Err(reason.clone()),
+                };
+                match read {
+                    Ok(content) => open.reviewing.peek(path, &content, line)?,
+                    Err(reason) => open.reviewing.notify(reason),
+                }
+            }
+            Asked::Reply { .. }
+            | Asked::Resolve { .. }
+            | Asked::Comment { .. }
+            | Asked::Submit
+            | Asked::Approve
+            | Asked::Delete { .. } => {
+                open.reviewing.notify("a commit's diff is for reading: comment from Files changed");
+            }
+        }
+
+        Ok(false)
     }
 
     fn acted(
@@ -1185,10 +1437,7 @@ impl Screen {
         match action {
             None => {}
             Some(page::Action::Quit) => return true,
-            Some(page::Action::Back) => {
-                self.page = None;
-                self.reviewing = None;
-            }
+            Some(page::Action::Back) => self.leave(),
             Some(page::Action::Palette) => {
                 let holding = page.conversation.holding();
                 page.palette.open("command", page::commands(&self.paging, &holding));
@@ -1260,7 +1509,7 @@ impl Screen {
         let read =
             self.reviewing.as_ref().is_some_and(|read| read.pull_request().id == pull_request.id);
         if read {
-            self.files = true;
+            self.tab = Tab::Files;
             return;
         }
         match &self.checkout {
@@ -1312,7 +1561,7 @@ impl Screen {
                 if let Some(page) = &self.page {
                     reviewing.discuss(&page.conversation.reading(), page.conversation.threads())?;
                 }
-                self.files = true;
+                self.tab = Tab::Files;
                 self.reviewing = Some(reviewing);
                 if let Some((id, viewed)) = self.viewed.take() {
                     self.viewed(id, viewed);
@@ -1344,13 +1593,10 @@ impl Screen {
             return Ok(false);
         };
         match reviewing.key(Key::from(key))? {
-            Asked::Nothing => {}
-            Asked::Conversation => self.files = false,
-            Asked::Back => {
-                self.reviewing = None;
-                self.page = None;
-                self.files = false;
-            }
+            Asked::Nothing | Asked::Step(_) => {}
+            Asked::Show(tab) => self.show(tab, loader),
+            Asked::Turn(forward) => self.show(Tab::Files.turned(forward), loader),
+            Asked::Back => self.leave(),
             Asked::Quit => return Ok(true),
             Asked::Settings => self.configure(Pane::Settings),
             Asked::Keys => self.configure(Pane::Keys),
@@ -1436,26 +1682,36 @@ impl Screen {
     }
 
     fn shown(&mut self, frame: &mut Frame) {
-        if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.files) {
+        if let Some(open) = self.commit.as_mut().filter(|_| self.tab == Tab::Commits) {
+            frame.render_widget(&mut open.reviewing, frame.area());
+            return;
+        }
+        if let Some(reviewing) = self.reviewing.as_mut().filter(|_| self.tab == Tab::Files) {
             frame.render_widget(reviewing, frame.area());
             return;
         }
         if let Some(page) = &mut self.page {
+            let listing = self.tab == Tab::Commits;
             page.conversation.at(Timestamp::now());
+            page.commits.at(Timestamp::now());
             let [above, bottom] =
                 Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+            let (status, holding, hinted) = if listing {
+                (page.commits.status(), vec![page::COMMITS], &page::LISTED[..])
+            } else {
+                (page.conversation.status(), page.conversation.holding(), &page::HINTED[..])
+            };
             let footer = Footer {
-                status: Line::raw(page.conversation.status()),
+                status: Line::raw(status),
                 notice: page.notice.clone(),
                 styles: self.tints.footer(),
-                ..Footer::picking(
-                    &self.paging,
-                    &page.pending,
-                    &page.conversation.holding(),
-                    &page::HINTED,
-                )
+                ..Footer::picking(&self.paging, &page.pending, &holding, hinted)
             };
-            frame.render_widget(&mut page.conversation, above);
+            if listing {
+                frame.render_widget(&mut page.commits, above);
+            } else {
+                frame.render_widget(&mut page.conversation, above);
+            }
             frame.render_widget(&page.palette.hinting(footer), bottom);
             frame.render_widget(&page.palette, frame.area());
             return;
