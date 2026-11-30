@@ -19,7 +19,7 @@ const TOKEN_VARIABLES: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 /// until GitHub answers, so callers run it off the thread that draws.
 #[derive(Clone)]
 pub struct Client {
-    agent: reqwest::blocking::Client,
+    pub(super) agent: reqwest::blocking::Client,
     pub(super) endpoint: String,
     pub(super) host: String,
     pub(super) token: String,
@@ -112,7 +112,7 @@ impl Client {
     }
 }
 
-fn message(body: &str) -> String {
+pub(super) fn message(body: &str) -> String {
     serde_json::from_str::<Problem>(body)
         .map_or_else(|_| body.trim().to_owned(), |problem| problem.message)
 }

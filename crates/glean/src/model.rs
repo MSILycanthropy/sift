@@ -7,7 +7,7 @@ mod repository;
 
 use std::path::PathBuf;
 
-pub use check::{Check, CheckState};
+pub use check::{Annotation, Artifact, Check, CheckState, Run, Severity, Step};
 pub use conversation::{
     Activity, Change, ChangeKind, Comment, Commit, Placement, Review, ReviewState, Reviewer, Role,
     Thread,

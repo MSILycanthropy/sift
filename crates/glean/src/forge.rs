@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use sift::diff::Side;
 
 use crate::model::{
-    Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository, Standing, Verdict,
+    Artifact, Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository, Standing,
+    Verdict,
 };
 use crate::{bitbucket, forgejo, github};
 
@@ -30,6 +31,8 @@ pub enum Error {
         "Glean cannot tell what forge {0} is: if it runs Forgejo, add \"{0}\" = \"forgejo\" under [forges] in config.toml"
     )]
     Unknown(String),
+    #[error("Glean cannot do that on this forge")]
+    Unsupported,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -109,11 +112,20 @@ pub enum Feature {
     Drafts,
     Reopen,
     RequestChanges,
+    Logs,
+    Rerun,
 }
 
 impl Feature {
-    pub const ALL: [Self; 5] =
-        [Self::ResolveThreads, Self::ViewedFiles, Self::Drafts, Self::Reopen, Self::RequestChanges];
+    pub const ALL: [Self; 7] = [
+        Self::ResolveThreads,
+        Self::ViewedFiles,
+        Self::Drafts,
+        Self::Reopen,
+        Self::RequestChanges,
+        Self::Logs,
+        Self::Rerun,
+    ];
 }
 
 /// Everything one forge can do: its features, and the filters its lists come in.
@@ -195,6 +207,18 @@ pub trait Forge: Send + Sync {
         repository: &Repository,
         pull_request: &PullRequest,
     ) -> Result<()>;
+
+    fn log(&self, _repository: &Repository, _job: &str) -> Result<String> {
+        Err(Error::Unsupported)
+    }
+
+    fn artifacts(&self, _repository: &Repository, _run: &str) -> Result<Vec<Artifact>> {
+        Ok(Vec::new())
+    }
+
+    fn rerun(&self, _repository: &Repository, _run: &str, _failed: bool) -> Result<()> {
+        Err(Error::Unsupported)
+    }
 
     fn mark(&self, pull_request: &PullRequest, path: &Path, viewed: bool) -> Result<()>;
 

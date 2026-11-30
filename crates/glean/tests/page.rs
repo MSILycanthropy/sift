@@ -124,3 +124,52 @@ fn every_command_the_commits_footer_names_exists() {
         assert!(keymap.names().any(|known| known == name), "{name}");
     }
 }
+
+#[test]
+fn on_the_checks_enter_opens_one_and_y_copies_a_line_of_its_log() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    let press = |keys: &str, holding: &[&str]| {
+        let key = keys.parse().expect("the test spells its keys right");
+        keymap.press(&mut Pending::default(), key, holding)
+    };
+
+    assert_eq!(press("Enter", &[page::CHECKS]), command(Action::Open));
+    assert_eq!(press("y", &[page::CHECKS]), command(Action::Copy));
+    assert_eq!(page::key(&keymap, "checks"), "");
+}
+
+#[test]
+fn every_command_the_checks_footer_names_exists() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    for name in page::CHECKED {
+        assert!(keymap.names().any(|known| known == name), "{name}");
+    }
+}
+
+#[test]
+fn on_the_checks_shift_r_runs_a_workflow_again_and_space_folds_it() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    let press = |keys: &str, holding: &[&str]| {
+        let key = keys.parse().expect("the test spells its keys right");
+        keymap.press(&mut Pending::default(), key, holding)
+    };
+
+    assert_eq!(press("R", &[page::CHECKS]), command(Action::Rerun));
+    assert_eq!(press("Space", &[page::CHECKS]), command(Action::Collapse));
+    assert_eq!(press("Space", &[]), command(Action::PageDown));
+    assert_eq!(press("R", &[page::THREAD]), command(Action::Resolve));
+}
+
+#[test]
+fn on_the_checks_h_and_l_go_between_the_list_and_what_is_beside_it() {
+    let keymap = page::keymap().expect("the page's keys do not clash");
+    let press = |keys: &str, holding: &[&str]| {
+        let key = keys.parse().expect("the test spells its keys right");
+        keymap.press(&mut Pending::default(), key, holding)
+    };
+
+    assert_eq!(press("h", &[page::CHECKS]), command(Action::Aside));
+    assert_eq!(press("←", &[page::CHECKS]), command(Action::Aside));
+    assert_eq!(press("l", &[page::CHECKS]), command(Action::Across));
+    assert_eq!(press("h", &[]), Pressed::Nothing);
+}

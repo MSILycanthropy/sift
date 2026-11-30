@@ -1,6 +1,7 @@
 //! Glean's screens, drawn from the model.
 
 mod age;
+mod checks;
 mod colors;
 mod commits;
 mod composer;
@@ -15,6 +16,7 @@ mod pill;
 mod reviewing;
 
 pub use age::ago;
+pub use checks::{Checks, Wanted};
 pub use colors::Colors;
 pub use commits::Commits;
 pub use composer::{Composer, Subject, Written};

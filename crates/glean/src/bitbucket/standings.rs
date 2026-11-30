@@ -90,6 +90,7 @@ impl Client {
                 },
                 name: printable(if built.name.is_empty() { built.key } else { built.name }),
                 url: Some(built.url).filter(|url| !url.is_empty()),
+                ..Check::default()
             })
             .collect())
     }

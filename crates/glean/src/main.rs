@@ -15,14 +15,14 @@ use glean::diff;
 use glean::forge::{Feature, Features, Forge, Page};
 use glean::frame::{self, Action};
 use glean::model::{
-    Activity, Commit, Counts, Details, Filter, MergeMethod, PullRequest, Remote, Repository,
-    Standing, State, Verdict,
+    Activity, Artifact, Commit, Counts, Details, Filter, MergeMethod, PullRequest, Remote,
+    Repository, Standing, State, Verdict,
 };
 use glean::page;
 use glean::requests::{Request, Requests};
 use glean::ui::{
-    Asked, Colors, Commits, Composer, Conversation, Heading, Keys, Landing, Listing, Reviewing,
-    Subject, Tab, Written,
+    Asked, Checks, Colors, Commits, Composer, Conversation, Heading, Keys, Landing, Listing,
+    Reviewing, Subject, Tab, Wanted, Written,
 };
 use hints::Footer;
 use host::{Event, Session};
@@ -101,6 +101,7 @@ enum Write {
     Automerge(Option<MergeMethod>),
     Close(bool),
     Draft(bool),
+    Rerun { run: String, failed: bool },
 }
 
 /// What follows a write once GitHub has answered: taking a thread back to
@@ -132,6 +133,8 @@ enum Message {
     Detailed(String, glean::forge::Result<Details>),
     Opened(Box<PullRequest>, std::result::Result<Changes, String>),
     Inspected(String, usize, std::result::Result<Changes, String>),
+    Logged(String, String, std::result::Result<String, String>),
+    Collected(String, String, std::result::Result<Vec<Artifact>, String>),
     Viewed(String, std::result::Result<Vec<PathBuf>, String>),
     Marked { id: String, path: PathBuf, viewed: bool, refused: Option<String> },
     Wrote { id: String, done: &'static str, refused: Option<String>, after: After },
@@ -297,6 +300,8 @@ fn handle(
         Message::Detailed(id, detailed) => screen.detailed(&id, detailed)?,
         Message::Opened(pull_request, opened) => screen.opened(*pull_request, opened)?,
         Message::Inspected(id, index, inspected) => screen.inspected(&id, index, inspected)?,
+        Message::Logged(id, job, read) => screen.logged(&id, &job, read),
+        Message::Collected(id, run, listed) => screen.collected(&id, &run, listed),
         Message::Viewed(id, viewed) => screen.viewed(id, viewed),
         Message::Marked { id, path, viewed, refused } => {
             if let Some(reviewing) =
@@ -464,6 +469,32 @@ impl Loader {
             .expect("the inspect thread cannot fail to start");
     }
 
+    fn log(&self, pull_request: &PullRequest, job: String) {
+        let (client, repository, sender) =
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
+        let id = pull_request.id.clone();
+        thread::Builder::new()
+            .name("log".to_owned())
+            .spawn(move || {
+                let read = client.log(&repository, &job).map_err(|error| error.to_string());
+                let _ = sender.send(Message::Logged(id, job, read));
+            })
+            .expect("the log thread cannot fail to start");
+    }
+
+    fn artifacts(&self, pull_request: &PullRequest, run: String) {
+        let (client, repository, sender) =
+            (self.forge.clone(), self.repository.clone(), self.sender.clone());
+        let id = pull_request.id.clone();
+        thread::Builder::new()
+            .name("artifacts".to_owned())
+            .spawn(move || {
+                let listed = client.artifacts(&repository, &run).map_err(|error| error.to_string());
+                let _ = sender.send(Message::Collected(id, run, listed));
+            })
+            .expect("the artifacts thread cannot fail to start");
+    }
+
     fn detail(&self, pull_request: &PullRequest) {
         let (client, repository, sender) =
             (self.forge.clone(), self.repository.clone(), self.sender.clone());
@@ -514,6 +545,7 @@ impl Loader {
 
     fn write(&self, pull_request: PullRequest, write: Write) {
         let (client, sender) = (self.forge.clone(), self.sender.clone());
+        let repository = self.repository.clone();
         let after = match &write {
             Write::Resolve { thread, resolved } => After::Undo(thread.clone(), !resolved),
             Write::Merge(..) | Write::Close(_) | Write::Draft(_) => After::Relist,
@@ -554,6 +586,12 @@ impl Loader {
                     Write::Close(false) => ("reopened", client.close(&pull_request, false)),
                     Write::Draft(true) => ("converted to draft", client.draft(&pull_request, true)),
                     Write::Draft(false) => ("ready for review", client.draft(&pull_request, false)),
+                    Write::Rerun { run, failed: true } => {
+                        ("running the failed jobs again", client.rerun(&repository, run, true))
+                    }
+                    Write::Rerun { run, failed: false } => {
+                        ("running every job again", client.rerun(&repository, run, false))
+                    }
                 };
                 let refused = written.err().map(|error| error.to_string());
                 let _ = sender.send(Message::Wrote { id: pull_request.id, done, refused, after });
@@ -592,6 +630,7 @@ fn tick(sender: Sender<Message>, interval: Duration) {
 struct Viewing {
     conversation: Conversation,
     commits: Commits,
+    checks: Checks,
     palette: Picker<page::Action>,
     pending: Pending,
     notice: Option<String>,
@@ -692,15 +731,28 @@ impl Screen {
         }
         if let Some(page) = &mut self.page {
             let listing = self.tab == Tab::Commits;
+            let checking = self.tab == Tab::Checks;
             let mut shown = None;
             let mut pressed = None;
+            let mut clicked = None;
             match mouse.kind {
+                MouseEventKind::ScrollDown if checking => {
+                    page.checks.wheel(mouse.column, mouse.row, true);
+                }
+                MouseEventKind::ScrollUp if checking => {
+                    page.checks.wheel(mouse.column, mouse.row, false);
+                }
+                MouseEventKind::Down(MouseButton::Left) if checking => {
+                    shown = page.checks.tab_at(mouse.column, mouse.row);
+                    clicked = page.checks.click(mouse.column, mouse.row);
+                }
                 MouseEventKind::ScrollDown if listing => page.commits.run(page::Action::Next),
                 MouseEventKind::ScrollUp if listing => page.commits.run(page::Action::Previous),
                 MouseEventKind::Down(MouseButton::Left) if listing => {
                     shown = page.commits.tab_at(mouse.column, mouse.row);
                     page.commits.click(mouse.column, mouse.row);
                 }
+                MouseEventKind::Moved if checking => page.checks.hover(mouse.column, mouse.row),
                 MouseEventKind::Moved => page.conversation.hover(mouse.column, mouse.row),
                 MouseEventKind::ScrollDown => page.conversation.run(page::Action::Next),
                 MouseEventKind::ScrollUp => page.conversation.run(page::Action::Previous),
@@ -713,6 +765,8 @@ impl Screen {
             if let Some(tab) = shown.filter(|tab| *tab != self.tab) {
                 self.show(tab, loader);
             }
+            self.want(clicked, loader);
+            self.collect(loader);
             self.acted(pressed, None, loader);
             return Ok(());
         }
@@ -1117,8 +1171,9 @@ impl Screen {
     fn show(&mut self, tab: Tab, loader: &Loader) {
         match tab {
             Tab::Files => self.files(loader),
-            Tab::Conversation | Tab::Commits => self.tab = tab,
+            Tab::Conversation | Tab::Commits | Tab::Checks => self.tab = tab,
         }
+        self.collect(loader);
     }
 
     fn waiting(&self) -> bool {
@@ -1192,6 +1247,7 @@ impl Screen {
         self.tab = Tab::Conversation;
         self.page = Some(Viewing {
             commits: Commits::new(conversation.heading()),
+            checks: Checks::new(conversation.heading(), self.features.clone()),
             conversation,
             palette: Picker::new(self.tints.picker()),
             pending: Pending::default(),
@@ -1216,8 +1272,10 @@ impl Screen {
                         _ => None,
                     })
                     .collect();
+                let checks = details.checks.clone();
                 page.conversation.load(details);
                 page.commits.list(page.conversation.heading(), commits);
+                page.checks.list(page.conversation.heading(), checks);
             }
             Err(error) => {
                 page.notice = page.conversation.fail(error.to_string());
@@ -1251,6 +1309,7 @@ impl Screen {
         } else {
             let holding = match self.tab {
                 Tab::Commits => vec![page::COMMITS],
+                Tab::Checks => vec![page::CHECKS],
                 _ => page.conversation.holding(),
             };
             match self.paging.press(&mut page.pending, Key::from(key), &holding) {
@@ -1262,8 +1321,11 @@ impl Screen {
             Some(page::Action::NextTab) => self.show(self.tab.turned(true), loader),
             Some(page::Action::PreviousTab) => self.show(self.tab.turned(false), loader),
             Some(page::Action::Commits) => self.show(Tab::Commits, loader),
+            Some(page::Action::Checks) => self.show(Tab::Checks, loader),
             Some(action)
                 if self.tab == Tab::Commits && self.listed(action, count, session, loader) => {}
+            Some(action)
+                if self.tab == Tab::Checks && self.checked(action, count, session, loader) => {}
             action => return self.acted(action, count, loader),
         }
 
@@ -1309,6 +1371,129 @@ impl Screen {
         }
 
         true
+    }
+
+    fn checked(
+        &mut self,
+        action: page::Action,
+        count: Option<usize>,
+        session: &mut Session,
+        loader: &Loader,
+    ) -> bool {
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        let mut wanted = None;
+        let mut again = None;
+        match action {
+            page::Action::Next | page::Action::Previous => {
+                for _ in 0..count.unwrap_or(1) {
+                    page.checks.run(action);
+                }
+            }
+            page::Action::HalfPageDown
+            | page::Action::HalfPageUp
+            | page::Action::PageDown
+            | page::Action::PageUp
+            | page::Action::Top
+            | page::Action::Bottom => page.checks.run(action),
+            page::Action::Open | page::Action::Fold => wanted = page.checks.open(),
+            page::Action::Collapse => page.checks.fold(),
+            page::Action::Aside => {
+                page.checks.back();
+            }
+            page::Action::Across => wanted = page.checks.across(),
+            page::Action::Rerun => again = Some(page.checks.run_under_cursor()),
+            page::Action::Copy => {
+                if let Some(text) = page.checks.copied() {
+                    page.notice = Some(match session.copy(&text) {
+                        Ok(()) => "copied".to_owned(),
+                        Err(error) => error.to_string(),
+                    });
+                }
+            }
+            page::Action::Back => return page.checks.back(),
+            page::Action::Browse => {
+                let Some(url) = page.checks.selected().and_then(|check| check.url.clone()) else {
+                    return false;
+                };
+                page.notice = Some(match open::that_detached(&url) {
+                    Ok(()) => "opened the check in the browser".to_owned(),
+                    Err(error) => format!("could not open the browser: {error}"),
+                });
+            }
+            _ => return false,
+        }
+        self.want(wanted, loader);
+        if let Some(run) = again {
+            self.offer(run);
+        }
+        self.collect(loader);
+
+        true
+    }
+
+    fn want(&mut self, wanted: Option<Wanted>, loader: &Loader) {
+        match wanted {
+            Some(Wanted::Log(job)) => {
+                if let Some(pull_request) = self.pull_request() {
+                    loader.log(&pull_request, job);
+                }
+            }
+            Some(Wanted::Rerun { run, failed }) => {
+                let doing = if failed {
+                    "Yes, run the failed jobs again"
+                } else {
+                    "Yes, run every job again"
+                };
+                self.confirm("re-run", doing, Write::Rerun { run, failed });
+            }
+            None => {}
+        }
+    }
+
+    fn offer(&mut self, run: Option<(String, bool)>) {
+        let Some((run, failed)) = run else {
+            self.tell("there is no workflow here to run again".to_owned());
+            return;
+        };
+        let mut entries = vec![Entry::new(Choice::Nothing, "No, leave it")];
+        if failed {
+            let write = Write::Rerun { run: run.clone(), failed: true };
+            entries.push(Entry::new(Choice::Do(write), "Re-run failed jobs"));
+        }
+        entries
+            .push(Entry::new(Choice::Do(Write::Rerun { run, failed: false }), "Re-run all jobs"));
+        self.choosing.open("re-run", entries);
+    }
+
+    fn collect(&mut self, loader: &Loader) {
+        if let Some(page) = self.page.as_mut().filter(|_| self.tab == Tab::Checks)
+            && let Some(run) = page.checks.wanted()
+        {
+            loader.artifacts(page.conversation.pull_request(), run);
+        }
+    }
+
+    fn collected(
+        &mut self,
+        id: &str,
+        run: &str,
+        listed: std::result::Result<Vec<Artifact>, String>,
+    ) {
+        if let Some(page) = &mut self.page
+            && page.conversation.pull_request().id == id
+        {
+            page.checks.collected(run, listed);
+        }
+    }
+
+    fn logged(&mut self, id: &str, job: &str, read: std::result::Result<String, String>) {
+        if let Some(page) = &mut self.page
+            && page.conversation.pull_request().id == id
+        {
+            page.checks.log(job, read);
+        }
     }
 
     fn step(&mut self, index: usize, loader: &Loader) {
@@ -1439,7 +1624,11 @@ impl Screen {
             Some(page::Action::Quit) => return true,
             Some(page::Action::Back) => self.leave(),
             Some(page::Action::Palette) => {
-                let holding = page.conversation.holding();
+                let holding = match self.tab {
+                    Tab::Commits => vec![page::COMMITS],
+                    Tab::Checks => vec![page::CHECKS],
+                    _ => page.conversation.holding(),
+                };
                 page.palette.open("command", page::commands(&self.paging, &holding));
             }
             Some(page::Action::Browse) => {
@@ -1694,10 +1883,13 @@ impl Screen {
             let listing = self.tab == Tab::Commits;
             page.conversation.at(Timestamp::now());
             page.commits.at(Timestamp::now());
+            page.checks.at(Timestamp::now());
             let [above, bottom] =
                 Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
             let (status, holding, hinted) = if listing {
                 (page.commits.status(), vec![page::COMMITS], &page::LISTED[..])
+            } else if self.tab == Tab::Checks {
+                (page.checks.status(), vec![page::CHECKS], &page::CHECKED[..])
             } else {
                 (page.conversation.status(), page.conversation.holding(), &page::HINTED[..])
             };
@@ -1709,6 +1901,8 @@ impl Screen {
             };
             if listing {
                 frame.render_widget(&mut page.commits, above);
+            } else if self.tab == Tab::Checks {
+                frame.render_widget(&mut page.checks, above);
             } else {
                 frame.render_widget(&mut page.conversation, above);
             }

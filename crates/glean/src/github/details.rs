@@ -2,13 +2,15 @@
 
 use std::path::PathBuf;
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sift::diff::Side;
 
 use crate::github::{Client, Error, Result, moment, printable};
 use crate::model::{
-    Activity, Change, ChangeKind, Check, CheckState, Comment, Commit, Details, MergeMethod,
-    Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, State, Thread,
+    Activity, Annotation, Change, ChangeKind, Check, CheckState, Comment, Commit, Details,
+    MergeMethod, Placement, Readiness, Repository, Review, ReviewState, Reviewer, Role, Run,
+    Severity, State, Step, Thread,
 };
 
 const QUERY: &str = concat!(
@@ -193,19 +195,106 @@ struct Contexts {
 #[derive(Deserialize)]
 #[serde(tag = "__typename", rename_all_fields = "camelCase")]
 enum Reported {
-    CheckRun {
-        name: String,
-        status: String,
-        conclusion: Option<String>,
-        details_url: Option<String>,
-    },
+    CheckRun(Box<Ran>),
     StatusContext {
         context: String,
         state: String,
         target_url: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        created_at: Option<String>,
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Ran {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    details_url: Option<String>,
+    #[serde(default)]
+    database_id: Option<u64>,
+    #[serde(default)]
+    started_at: Option<String>,
+    #[serde(default)]
+    completed_at: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    check_suite: Option<Suite>,
+    #[serde(default)]
+    steps: Option<Nodes<Stepped>>,
+    #[serde(default)]
+    annotations: Option<Nodes<Noted>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Suite {
+    app: Option<Named>,
+    #[serde(default)]
+    creator: Option<Login>,
+    workflow_run: Option<Flowing>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Flowing {
+    #[serde(default)]
+    database_id: Option<u64>,
+    #[serde(default)]
+    run_number: u64,
+    #[serde(default)]
+    run_attempt: u64,
+    #[serde(default)]
+    event: String,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
+    workflow: Named,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Stepped {
+    number: u32,
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    started_at: Option<String>,
+    completed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Noted {
+    path: String,
+    #[serde(default)]
+    title: Option<String>,
+    message: String,
+    #[serde(default)]
+    annotation_level: Option<String>,
+    location: Location,
+}
+
+#[derive(Deserialize)]
+struct Location {
+    start: Place,
+}
+
+#[derive(Deserialize)]
+struct Place {
+    line: usize,
 }
 
 #[derive(Deserialize)]
@@ -475,24 +564,99 @@ impl Found {
 impl Reported {
     fn into_model(self) -> Option<Check> {
         match self {
-            Self::CheckRun { name, status, conclusion, details_url } => {
-                let state = match (status.as_str(), conclusion.as_deref()) {
-                    ("COMPLETED", Some("SUCCESS" | "NEUTRAL")) => CheckState::Passed,
-                    ("COMPLETED", Some("SKIPPED")) => CheckState::Skipped,
-                    ("COMPLETED", Some("CANCELLED")) => CheckState::Cancelled,
-                    ("COMPLETED", _) => CheckState::Failed,
-                    ("IN_PROGRESS", _) => CheckState::Running,
-                    _ => CheckState::Pending,
-                };
-
-                Some(Check { name: printable(name), state, url: details_url })
-            }
-            Self::StatusContext { context, state, target_url } => {
-                Some(Check { name: printable(context), state: rolled(&state), url: target_url })
+            Self::CheckRun(ran) => Some(ran.into_model()),
+            Self::StatusContext { context, state, target_url, description, created_at } => {
+                Some(Check {
+                    name: printable(context),
+                    state: rolled(&state),
+                    url: target_url,
+                    summary: description.map(printable).filter(|said| !said.is_empty()),
+                    completed: at(created_at),
+                    ..Check::default()
+                })
             }
             Self::Other => None,
         }
     }
+}
+
+impl Ran {
+    fn into_model(self) -> Check {
+        let suite = self.check_suite;
+        let flowing = suite.as_ref().and_then(|suite| suite.workflow_run.as_ref());
+        let job = flowing.and(self.database_id).map(|id| id.to_string());
+        let actor = suite.as_ref().and_then(|suite| suite.creator.as_ref());
+        let actor = actor.map(|creator| printable(creator.login.clone()));
+        let run = flowing.and_then(|flowing| {
+            Some(Run {
+                id: flowing.database_id?.to_string(),
+                number: flowing.run_number,
+                attempt: flowing.run_attempt,
+                event: printable(flowing.event.clone()),
+                actor,
+                started: at(flowing.created_at.clone()),
+                updated: at(flowing.updated_at.clone()),
+            })
+        });
+        let group = match suite {
+            Some(Suite { workflow_run: Some(flowing), .. }) => Some(flowing.workflow.name),
+            Some(Suite { app: Some(app), .. }) => Some(app.name),
+            _ => None,
+        };
+        let steps = self.steps.map_or_else(Vec::new, |steps| steps.nodes);
+        let annotations = self.annotations.map_or_else(Vec::new, |noted| noted.nodes);
+
+        Check {
+            name: printable(self.name),
+            state: ran(&self.status, self.conclusion.as_deref()),
+            url: self.details_url,
+            group: group.map(printable),
+            summary: self.title.map(printable).filter(|title| !title.is_empty()),
+            started: at(self.started_at),
+            completed: at(self.completed_at),
+            job,
+            run,
+            steps: steps
+                .into_iter()
+                .map(|step| Step {
+                    number: step.number,
+                    name: printable(step.name),
+                    state: ran(&step.status, step.conclusion.as_deref()),
+                    started: at(step.started_at),
+                    completed: at(step.completed_at),
+                })
+                .collect(),
+            annotations: annotations
+                .into_iter()
+                .map(|noted| Annotation {
+                    path: printable(noted.path),
+                    line: noted.location.start.line,
+                    title: noted.title.map(printable).filter(|title| !title.is_empty()),
+                    message: printable_text(noted.message),
+                    severity: match noted.annotation_level.as_deref() {
+                        Some("NOTICE") => Severity::Notice,
+                        Some("WARNING") => Severity::Warning,
+                        _ => Severity::Failure,
+                    },
+                })
+                .collect(),
+        }
+    }
+}
+
+fn ran(status: &str, conclusion: Option<&str>) -> CheckState {
+    match (status, conclusion) {
+        ("COMPLETED", Some("SUCCESS" | "NEUTRAL")) => CheckState::Passed,
+        ("COMPLETED", Some("SKIPPED")) => CheckState::Skipped,
+        ("COMPLETED", Some("CANCELLED")) => CheckState::Cancelled,
+        ("COMPLETED", _) => CheckState::Failed,
+        ("IN_PROGRESS", _) => CheckState::Running,
+        _ => CheckState::Pending,
+    }
+}
+
+fn at(moment: Option<String>) -> Option<Timestamp> {
+    moment.and_then(|moment| moment.parse().ok())
 }
 
 impl Conversation {

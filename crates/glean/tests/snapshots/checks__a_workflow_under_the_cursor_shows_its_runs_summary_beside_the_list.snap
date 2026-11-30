@@ -1,0 +1,38 @@
+---
+source: crates/glean/tests/checks.rs
+expression: "screen(&mut checks, 120, 34)"
+---
+   MSILycanthropy/sift  ›  #41
+
+  Change the total  #41
+    Open   alice wants to merge 3 commits into  from
+                                     ╭────────────╮
+     Conversation 0     Commits 3  │  Checks 5 │   Files changed ■
+ ────────────────────────────────────╯            ╰────────────────────────────────────────────────────────────────────
+
+  1 failed · 4 passed                   │   Continuous Integration  #6562
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ │    failed in 7m 55s · pull_request · alice · attempt 2 · 2 days ago
+                                        │
+   Continuous Integration       1  4 │     Re-run failed jobs    Re-run all jobs
+ ▌   Summary                           │
+     Tests (shard 1)            6m 59s │    Jobs
+     RSpec Results                  8s │     Spec Runtimes                                                    7m 55s
+     Tests (shard 0)             7m 0s │     Lint                                                             7m 50s
+     Lint                       7m 50s │    Tests · 2 jobs                                                    7m 0s
+     Spec Runtimes              7m 55s │     RSpec Results                                                        8s
+                                        │
+                                        │    Annotations  1 warning
+                                        │     Tests (shard 0): spec/billing/edit_spec.rb:113
+                                        │      Skipped: this test is flaky in CI
+                                        │      and more
+                                        │
+                                        │    Artifacts  2
+                                        │    brakeman-results                                                  9.45 KB
+                                        │    rspec-results-0                                                   expired
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │

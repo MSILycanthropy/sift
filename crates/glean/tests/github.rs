@@ -8,7 +8,8 @@ use std::thread::{self, JoinHandle};
 use glean::forge::Page;
 use glean::github::{Client, Error, Result};
 use glean::model::{
-    Activity, Counts, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict,
+    Activity, Check, CheckState, Counts, Filter, MergeMethod, PullRequest, Repository, Severity,
+    Standing, Verdict,
 };
 use jiff::Timestamp;
 use sift::diff::Side;
@@ -54,11 +55,13 @@ fn serving(
                         name.eq_ignore_ascii_case("content-length")
                             .then(|| value.trim().parse().ok())?
                     })
-                    .expect("the request says how long its body is");
+                    .unwrap_or(0);
                 let mut received = vec![0; length];
                 reader.read_exact(&mut received).expect("the body reads");
-                let body: serde_json::Value =
-                    serde_json::from_slice(&received).expect("the request is JSON");
+                let body: serde_json::Value = match length {
+                    0 => serde_json::Value::Null,
+                    _ => serde_json::from_slice(&received).expect("the request is JSON"),
+                };
 
                 let (status, answer) = answer(&body);
                 let response = format!(
@@ -521,6 +524,118 @@ fn threads_and_their_comments_past_a_page_are_read_until_there_are_no_more() {
     assert_eq!(asked[2].body["variables"]["after"], "bW9yZQ");
 }
 
+const RAN: &str = r#"{
+  "__typename": "CheckRun",
+  "name": "Check Minimal Versions",
+  "status": "COMPLETED",
+  "conclusion": "FAILURE",
+  "detailsUrl": "https://github.com/MSILycanthropy/sift/actions/runs/1/job/77",
+  "databaseId": 77,
+  "startedAt": "2026-11-28T14:32:21Z",
+  "completedAt": "2026-11-28T14:33:04Z",
+  "title": null,
+  "checkSuite": {"app": {"name": "GitHub Actions"}, "workflowRun": {"workflow": {"name": "Continuous Integration"}}},
+  "steps": {"nodes": [
+    {"number": 1, "name": "Set up job", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-11-28T14:32:21Z", "completedAt": "2026-11-28T14:32:22Z"},
+    {"number": 6, "name": "Run cargo", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2026-11-28T14:32:37Z", "completedAt": "2026-11-28T14:33:04Z"},
+    {"number": 11, "name": "Post Run cache", "status": "COMPLETED", "conclusion": "SKIPPED", "startedAt": null, "completedAt": null}
+  ]},
+  "annotations": {"nodes": [
+    {"path": ".github", "message": "Process completed with exit code 1.", "location": {"start": {"line": 1007}}}
+  ]}
+}"#;
+
+const SCANNED: &str = r#"{
+  "__typename": "CheckRun",
+  "name": "zizmor",
+  "status": "COMPLETED",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/MSILycanthropy/sift/runs/78",
+  "databaseId": 78,
+  "startedAt": "2026-11-28T14:32:21Z",
+  "completedAt": "2026-11-28T14:32:26Z",
+  "title": "No new alerts in code changed by this pull request",
+  "checkSuite": {"app": {"name": "GitHub Advanced Security"}, "workflowRun": null},
+  "steps": {"nodes": []},
+  "annotations": {"nodes": []}
+}"#;
+
+fn checked(contexts: &[&str]) -> Vec<Check> {
+    let mut details: serde_json::Value =
+        serde_json::from_str(DETAILS).expect("the fixture is JSON");
+    let nodes: Vec<serde_json::Value> = contexts
+        .iter()
+        .map(|context| serde_json::from_str(context).expect("the check is JSON"))
+        .collect();
+    details["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]
+        ["contexts"]["nodes"] = nodes.into();
+    let (client, _server) = answering(200, details.to_string());
+
+    client.details(&sift(), 42).expect("the details read").checks
+}
+
+#[test]
+fn a_job_github_actions_ran_reads_its_workflow_its_steps_and_what_its_log_is_asked_for_by() {
+    let checks = checked(&[RAN]);
+    let check = &checks[0];
+
+    assert_eq!(check.group.as_deref(), Some("Continuous Integration"));
+    assert_eq!(check.job.as_deref(), Some("77"));
+    assert_eq!(check.state, CheckState::Failed);
+    let lasted =
+        check.completed.zip(check.started).map(|(end, start)| end.as_second() - start.as_second());
+    assert_eq!(lasted, Some(43));
+    let steps: Vec<(u32, &str, CheckState)> =
+        check.steps.iter().map(|step| (step.number, step.name.as_str(), step.state)).collect();
+    assert_eq!(
+        steps,
+        [
+            (1, "Set up job", CheckState::Passed),
+            (6, "Run cargo", CheckState::Failed),
+            (11, "Post Run cache", CheckState::Skipped),
+        ]
+    );
+    assert_eq!(check.annotations[0].line, 1007);
+    assert_eq!(check.annotations[0].message, "Process completed with exit code 1.");
+}
+
+#[test]
+fn a_check_another_app_reported_is_grouped_under_the_app_and_has_no_log_to_ask_for() {
+    let checks = checked(&[SCANNED]);
+    let check = &checks[0];
+
+    assert_eq!(check.group.as_deref(), Some("GitHub Advanced Security"));
+    assert_eq!(check.job, None);
+    assert_eq!(
+        check.summary.as_deref(),
+        Some("No new alerts in code changed by this pull request")
+    );
+    assert_eq!(check.steps, []);
+}
+
+#[test]
+fn a_jobs_log_is_asked_of_the_rest_api_beside_the_graphql_endpoint() {
+    let (client, server) = serving(1, |_| (200, "2026-11-28T14:32:21.1Z hello\n".to_owned()));
+    let log = client.log(&sift(), "77").expect("the log reads");
+    let asked = server.join().expect("the server answers").remove(0);
+
+    assert_eq!(log, "2026-11-28T14:32:21.1Z hello\n");
+    assert!(asked.headers[0].starts_with("GET /repos/MSILycanthropy/sift/actions/jobs/77/logs "));
+    assert!(
+        asked
+            .headers
+            .iter()
+            .any(|header| header.eq_ignore_ascii_case("authorization: Bearer secret"))
+    );
+}
+
+#[test]
+fn a_log_github_has_thrown_away_says_so() {
+    let (client, _server) = serving(1, |_| (410, r#"{"message":"Server Error"}"#.to_owned()));
+
+    assert!(matches!(client.log(&sift(), "77"), Err(Error::Expired)));
+}
+
 #[test]
 fn a_pull_request_github_does_not_have_is_an_error() {
     let missing = r#"{"data":{"repository":{"mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":true,"pullRequest":null}}}"#;
@@ -743,4 +858,61 @@ fn closing_and_drafting_say_which_way() {
 
     assert_eq!((&closed["closed"], &reopened["closed"]), (&true.into(), &false.into()));
     assert_eq!((&drafted["draft"], &ready["draft"]), (&true.into(), &false.into()));
+}
+
+#[test]
+fn a_job_reads_the_run_it_belongs_to_and_how_much_each_annotation_matters() {
+    let ran = RAN
+        .replace(
+            r#""workflowRun": {"#,
+            r#""creator": {"login": "alice"}, "workflowRun": {"databaseId": 9, "runNumber": 6562, "runAttempt": 2, "event": "pull_request", "createdAt": "2026-11-28T14:32:00Z", "updatedAt": "2026-11-28T14:40:56Z", "#,
+        )
+        .replace(r#""path": ".github","#, r#""path": ".github", "annotationLevel": "WARNING","#);
+    let checks = checked(&[&ran]);
+    let run = checks[0].run.as_ref().expect("the job belongs to a run");
+
+    assert_eq!((run.id.as_str(), run.number, run.attempt), ("9", 6562, 2));
+    assert_eq!((run.event.as_str(), run.actor.as_deref()), ("pull_request", Some("alice")));
+    assert_eq!(checks[0].annotations[0].severity, Severity::Warning);
+    assert_eq!(checked(&[RAN])[0].run, None);
+}
+
+#[test]
+fn a_runs_artifacts_are_listed_with_their_sizes() {
+    let kept = r#"{"total_count":1,"artifacts":[{"name":"brakeman-results","size_in_bytes":9677,"digest":"sha256:f0e1","expired":false}]}"#;
+    let (client, server) = serving(1, move |_| (200, kept.to_owned()));
+    let artifacts = client.artifacts(&sift(), "9").expect("the artifacts read");
+    let asked = server.join().expect("the server answers").remove(0);
+
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!((artifacts[0].name.as_str(), artifacts[0].size), ("brakeman-results", 9677));
+    assert_eq!(artifacts[0].digest.as_deref(), Some("sha256:f0e1"));
+    assert!(
+        asked.headers[0].starts_with("GET /repos/MSILycanthropy/sift/actions/runs/9/artifacts?")
+    );
+}
+
+#[test]
+fn running_a_workflow_again_posts_to_the_run_for_every_job_or_only_the_failed_ones() {
+    let (client, server) = serving(2, |_| (201, "{}".to_owned()));
+    client.rerun(&sift(), "9", false).expect("the run starts again");
+    client.rerun(&sift(), "9", true).expect("the failed jobs start again");
+    let asked = server.join().expect("the server answers");
+
+    assert!(
+        asked[0].headers[0].starts_with("POST /repos/MSILycanthropy/sift/actions/runs/9/rerun ")
+    );
+    assert!(
+        asked[1].headers[0]
+            .starts_with("POST /repos/MSILycanthropy/sift/actions/runs/9/rerun-failed-jobs ")
+    );
+}
+
+#[test]
+fn a_run_github_will_not_start_again_says_why() {
+    let refused = r#"{"message":"This workflow is already running"}"#;
+    let (client, _server) = serving(1, move |_| (403, refused.to_owned()));
+    let error = client.rerun(&sift(), "9", false).expect_err("the run is refused");
+
+    assert_eq!(error.to_string(), "GitHub answered 403: This workflow is already running");
 }

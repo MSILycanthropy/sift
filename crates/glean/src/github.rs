@@ -8,6 +8,7 @@ mod discussing;
 mod forge;
 mod judgement;
 mod landing;
+mod logs;
 mod marking;
 mod pull_requests;
 mod standings;
@@ -33,6 +34,8 @@ pub enum Error {
     NotFound(String),
     #[error("GitHub: {0}")]
     Query(String),
+    #[error("GitHub no longer keeps this log")]
+    Expired,
     #[error("GitHub sent a colour Glean cannot read: {0}")]
     Colour(String),
     #[error("GitHub sent a timestamp Glean cannot read: {0}")]

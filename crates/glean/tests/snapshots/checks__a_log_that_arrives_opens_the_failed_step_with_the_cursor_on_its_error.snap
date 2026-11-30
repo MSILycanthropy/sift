@@ -1,0 +1,34 @@
+---
+source: crates/glean/tests/checks.rs
+expression: "screen(&mut checks, 120, 30)"
+---
+   MSILycanthropy/sift  ›  #41
+
+  Change the total  #41
+    Open   alice wants to merge 3 commits into  from
+                                     ╭────────────╮
+     Conversation 0     Commits 3  │  Checks 5 │   Files changed ■
+ ────────────────────────────────────╯            ╰────────────────────────────────────────────────────────────────────
+
+  1 failed · 1 skipped · 3 passed       │   Check Minimal Versions
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ │    failed in 43s · Continuous Integration · 2 days ago
+                                        │
+   Continuous Integration   1  1  1 │   .github:1007
+     Summary                           │    Process completed with exit code 1.
+ ▌   Check Minimal Versions        43s │
+     Check Typos                   43s │    Set up job                                                           1s
+     Prevent Merging                   │    Run actions/checkout@v4                                              4s
+   Check Pull Requests              1 │    Run cargo minimal-versions check                                    27s
+     check-title                   43s │       Run cargo minimal-versions check
+   Other checks                     1 │         Compiling ratatui v0.30.0
+     codecov/project               43s │      error[E0425]: cannot find value `fd`    in this scope
+                                        │      build failed
+                                        │      Process completed with exit code 1.
+                                        │    Post Run rust-cache
+                                        │    Post Run actions/checkout@v4                                         0s
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │

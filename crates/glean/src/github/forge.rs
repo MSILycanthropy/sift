@@ -10,7 +10,7 @@ use sift::diff::Side;
 use crate::forge::{Cursor, Error, Features, Forge, Page, Result};
 use crate::github::Client;
 use crate::model::{
-    Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict,
+    Artifact, Counts, Details, Filter, MergeMethod, PullRequest, Repository, Standing, Verdict,
 };
 
 impl Forge for Client {
@@ -67,6 +67,18 @@ impl Forge for Client {
         pull_request: &PullRequest,
     ) -> Result<()> {
         Ok(Self::fetch(self, clone, repository, pull_request)?)
+    }
+
+    fn log(&self, repository: &Repository, job: &str) -> Result<String> {
+        Ok(Self::log(self, repository, job)?)
+    }
+
+    fn artifacts(&self, repository: &Repository, run: &str) -> Result<Vec<Artifact>> {
+        Ok(Self::artifacts(self, repository, run)?)
+    }
+
+    fn rerun(&self, repository: &Repository, run: &str, failed: bool) -> Result<()> {
+        Ok(Self::rerun(self, repository, run, failed)?)
     }
 
     fn mark(&self, pull_request: &PullRequest, path: &Path, viewed: bool) -> Result<()> {

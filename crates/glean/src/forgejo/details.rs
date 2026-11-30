@@ -215,6 +215,7 @@ impl Client {
                     state: status.check(),
                     name: printable(status.context),
                     url: Some(status.target_url).filter(|url| !url.is_empty()),
+                    ..Check::default()
                 })
                 .collect(),
             merge_methods,

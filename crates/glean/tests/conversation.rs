@@ -150,9 +150,24 @@ fn details() -> Details {
         assignees: vec!["alice".to_owned()],
         participants: vec!["alice".to_owned(), "bob".to_owned(), "carol".to_owned()],
         checks: vec![
-            Check { name: "fmt".to_owned(), state: CheckState::Passed, url: None },
-            Check { name: "clippy".to_owned(), state: CheckState::Passed, url: None },
-            Check { name: "test".to_owned(), state: CheckState::Running, url: None },
+            Check {
+                name: "fmt".to_owned(),
+                state: CheckState::Passed,
+                url: None,
+                ..Check::default()
+            },
+            Check {
+                name: "clippy".to_owned(),
+                state: CheckState::Passed,
+                url: None,
+                ..Check::default()
+            },
+            Check {
+                name: "test".to_owned(),
+                state: CheckState::Running,
+                url: None,
+                ..Check::default()
+            },
         ],
         merge_methods: Vec::new(),
     }
@@ -291,13 +306,13 @@ fn a_review_asked_of_someone_github_does_not_name_is_just_a_review_asked_for() {
 }
 
 #[test]
-fn a_click_on_a_tab_names_it_and_the_one_that_does_not_open_names_nothing() {
+fn a_click_on_a_tab_names_it_and_a_click_off_the_tabs_names_nothing() {
     let mut page = loaded();
     let _ = screen(&mut page, 120, 30);
 
     assert_eq!(page.tab_at(6, 5), Some(Tab::Conversation));
     assert_eq!(page.tab_at(30, 5), Some(Tab::Commits));
-    assert_eq!(page.tab_at(44, 5), None);
+    assert_eq!(page.tab_at(44, 5), Some(Tab::Checks));
     assert_eq!(page.tab_at(60, 5), Some(Tab::Files));
     assert_eq!(page.tab_at(60, 4), None);
 }

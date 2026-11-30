@@ -145,7 +145,8 @@ fn a_pull_request_with_no_commits_says_so() {
 #[test]
 fn tab_goes_round_the_tabs_and_shift_tab_goes_back() {
     assert_eq!(Tab::Conversation.turned(true), Tab::Commits);
-    assert_eq!(Tab::Commits.turned(true), Tab::Files);
+    assert_eq!(Tab::Commits.turned(true), Tab::Checks);
+    assert_eq!(Tab::Checks.turned(true), Tab::Files);
     assert_eq!(Tab::Files.turned(true), Tab::Conversation);
     assert_eq!(Tab::Conversation.turned(false), Tab::Files);
 }

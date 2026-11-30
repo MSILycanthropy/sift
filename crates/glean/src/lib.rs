@@ -10,6 +10,7 @@ pub mod forge;
 pub mod forgejo;
 pub mod frame;
 pub mod github;
+pub mod log;
 pub mod model;
 pub mod page;
 pub mod requests;

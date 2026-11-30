@@ -278,10 +278,15 @@ impl Conversation {
             | Action::Delete
             | Action::Files
             | Action::Commits
+            | Action::Checks
             | Action::NextTab
             | Action::PreviousTab
             | Action::Open
             | Action::Copy
+            | Action::Rerun
+            | Action::Collapse
+            | Action::Aside
+            | Action::Across
             | Action::Browse
             | Action::Reload
             | Action::Palette

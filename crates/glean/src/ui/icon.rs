@@ -40,3 +40,4 @@ pub const PUSHED: &str = "\u{f403}";
 pub const EVENT: &str = "\u{f444}";
 pub const CONVERSATION: &str = "\u{f442}";
 pub const CHECKS: &str = "\u{f45e}";
+pub const SUMMARY: &str = "\u{f46d}";

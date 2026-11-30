@@ -20,11 +20,12 @@ pub enum Tab {
     #[default]
     Conversation,
     Commits,
+    Checks,
     Files,
 }
 
 impl Tab {
-    pub const ALL: [Self; 3] = [Self::Conversation, Self::Commits, Self::Files];
+    pub const ALL: [Self; 4] = [Self::Conversation, Self::Commits, Self::Checks, Self::Files];
 
     #[must_use]
     pub fn turned(self, forward: bool) -> Self {
@@ -107,12 +108,13 @@ impl Heading {
             tabs: vec![
                 tab(icon::CONVERSATION, "Conversation", self.pull_request.comments.to_string()),
                 tab(icon::COMMIT, "Commits", counted(self.commits)),
-                tab(icon::CHECKS, "Checks", counted(self.checks)).inert(),
+                tab(icon::CHECKS, "Checks", counted(self.checks)),
                 tab(icon::CHANGES_REQUESTED, "Files changed", files),
             ],
             chosen: match showing {
                 Tab::Conversation => 0,
                 Tab::Commits => 1,
+                Tab::Checks => 2,
                 Tab::Files => 3,
             },
             inset: MARGIN - 1,
@@ -141,6 +143,7 @@ impl Heading {
         match self.tabs(Tab::Conversation).at(Self::row(area), column, row) {
             Some(0) => Some(Tab::Conversation),
             Some(1) => Some(Tab::Commits),
+            Some(2) => Some(Tab::Checks),
             Some(3) => Some(Tab::Files),
             _ => None,
         }
