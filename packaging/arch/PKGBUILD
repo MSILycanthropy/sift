@@ -1,0 +1,50 @@
+# Maintainer: MSILycanthropy
+
+pkgname=sift-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='A terminal diff viewer over git'
+arch=('x86_64' 'aarch64')
+url='https://github.com/MSILycanthropy/sift'
+license=('MIT')
+depends=('glibc' 'libgcc')
+makedepends=('cargo' 'git')
+provides=('sift')
+conflicts=('sift')
+options=('!lto' '!debug')
+source=("$pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  printf '%s.r%s.g%s' \
+    "$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)" \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --package sift
+}
+
+check() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --release --workspace
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/sift
+  install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}
