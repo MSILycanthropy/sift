@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 # Versions every crate that uses them must agree on. The shared crates hand
 # ratatui's types to Sift, so it is pinned here once.
