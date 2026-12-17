@@ -18,6 +18,8 @@ pub enum Error {
     OutsideRepository(PathBuf),
     #[error("{path} exists neither in {revision} nor in the worktree")]
     Missing { revision: String, path: PathBuf },
+    #[error("{revision} names no commit, and {branch} has none yet")]
+    Unborn { revision: String, branch: String },
     #[error(transparent)]
     Discover(#[from] gix::discover::Error),
     #[error(transparent)]
@@ -179,6 +181,10 @@ impl Repository {
         Ok(self.inner.head_name()?.map(|name| name.shorten().to_string()))
     }
 
+    pub fn unborn(&self) -> Result<bool> {
+        Ok(self.inner.head()?.is_unborn())
+    }
+
     pub fn change(&self, comparison: &Comparison, path: &Path) -> Result<FileChange> {
         let relative = self.relative_path(path)?;
 
@@ -251,14 +257,14 @@ impl Repository {
     }
 
     pub fn merge_base(&self, one: &str, two: &str) -> Result<String> {
-        let one = self.inner.rev_parse_single(one)?.detach();
-        let two = self.inner.rev_parse_single(two)?.detach();
+        let one = self.resolve(one)?.detach();
+        let two = self.resolve(two)?.detach();
 
         Ok(self.inner.merge_base(one, two)?.detach().to_string())
     }
 
     pub fn parent(&self, revision: &str) -> Result<String> {
-        let commit = self.inner.rev_parse_single(revision)?.object()?.peel_to_commit()?;
+        let commit = self.resolve(revision)?.object()?.peel_to_commit()?;
 
         Ok(match commit.parent_ids().next() {
             Some(parent) => parent.detach().to_string(),
@@ -267,7 +273,22 @@ impl Repository {
     }
 
     fn tree(&self, revision: &str) -> Result<gix::Tree<'_>> {
-        Ok(self.inner.rev_parse_single(revision)?.object()?.peel_to_tree()?)
+        if revision == "HEAD" && self.unborn()? {
+            return Ok(self.inner.empty_tree());
+        }
+
+        Ok(self.resolve(revision)?.object()?.peel_to_tree()?)
+    }
+
+    fn resolve(&self, revision: &str) -> Result<gix::Id<'_>> {
+        match self.inner.rev_parse_single(revision) {
+            Ok(id) => Ok(id),
+            Err(_) if self.unborn()? => Err(Error::Unborn {
+                revision: revision.to_owned(),
+                branch: self.branch()?.expect("an unborn HEAD names its branch"),
+            }),
+            Err(error) => Err(error.into()),
+        }
     }
 
     fn status_paths(&self, tree: gix::ObjectId, staged_only: bool) -> Result<Vec<PathBuf>> {

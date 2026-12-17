@@ -289,6 +289,87 @@ fn staged_changes_leave_out_what_is_only_on_disk() {
 }
 
 #[test]
+fn before_the_first_commit_every_file_is_added_against_nothing() {
+    let root = fixture("no_commits");
+    write(&root, "staged.rs", "fn staged() {}\n");
+    git(&root, &["add", "--all"]);
+    write(&root, "untracked.rs", "fn untracked() {}\n");
+
+    let repository = Repository::discover(&root).expect("the fixture is a repository");
+    let changes = repository.changes(&against("HEAD")).expect("the worktree is readable");
+
+    assert!(repository.unborn().expect("HEAD is readable"));
+    assert_eq!(
+        seen(&changes),
+        vec![
+            (Status::Added, PathBuf::from("staged.rs")),
+            (Status::Added, PathBuf::from("untracked.rs")),
+        ]
+    );
+    assert_eq!(sides(&changes[0]), ("", "fn staged() {}\n"));
+}
+
+#[test]
+fn before_the_first_commit_staged_changes_are_what_the_index_holds() {
+    let root = fixture("no_commits_staged");
+    write(&root, "staged.rs", "fn staged() {}\n");
+    git(&root, &["add", "--all"]);
+    write(&root, "untracked.rs", "fn untracked() {}\n");
+
+    let repository = Repository::discover(&root).expect("the fixture is a repository");
+    let comparison = Comparison { old: "HEAD".to_owned(), new: Snapshot::Index };
+    let changes = repository.changes(&comparison).expect("the index is readable");
+
+    assert_eq!(seen(&changes), vec![(Status::Added, PathBuf::from("staged.rs"))]);
+}
+
+#[test]
+fn the_first_commit_ends_the_comparison_against_nothing() {
+    let root = fixture("first_commit");
+    write(&root, "file.rs", "fn main() {}\n");
+    git(&root, &["add", "--all"]);
+
+    let repository = Repository::discover(&root).expect("the fixture is a repository");
+    let before = repository.changes(&against("HEAD")).expect("the worktree is readable");
+    git(&root, &["commit", "--quiet", "--message", "base"]);
+    let after = repository.changes(&against("HEAD")).expect("the worktree is readable");
+
+    assert_eq!(seen(&before), vec![(Status::Added, PathBuf::from("file.rs"))]);
+    assert_eq!(seen(&after), vec![]);
+    assert!(!repository.unborn().expect("HEAD is readable"));
+}
+
+#[test]
+fn a_revision_named_before_the_first_commit_fails_saying_there_are_no_commits() {
+    let root = fixture("no_commits_revision");
+    write(&root, "file.rs", "fn main() {}\n");
+
+    let repository = Repository::discover(&root).expect("the fixture is a repository");
+    let error = repository.parent("HEAD").expect_err("HEAD is no commit yet");
+
+    assert!(matches!(error, Error::Unborn { .. }));
+    assert_eq!(error.to_string(), "HEAD names no commit, and main has none yet");
+}
+
+#[test]
+fn a_branch_with_no_commits_still_compares_against_another_that_has_them() {
+    let root = committed("orphan_branch", "file.rs", "fn main() {}\n");
+    git(&root, &["switch", "--quiet", "--orphan", "fresh"]);
+    write(&root, "other.rs", "fn other() {}\n");
+
+    let repository = Repository::discover(&root).expect("the fixture is a repository");
+    let changes = repository.changes(&against("main")).expect("the worktree is readable");
+
+    assert_eq!(
+        seen(&changes),
+        vec![
+            (Status::Deleted, PathBuf::from("file.rs")),
+            (Status::Added, PathBuf::from("other.rs")),
+        ]
+    );
+}
+
+#[test]
 fn two_revisions_compare_their_trees_and_ignore_the_worktree() {
     let root = committed("two_revisions", "file.rs", "first\n");
     write(&root, "gone.rs", "fn gone() {}\n");

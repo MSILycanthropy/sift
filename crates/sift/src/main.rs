@@ -709,7 +709,11 @@ fn compare(arguments: &Arguments, repository: &Repository) -> Result<(Comparison
     }
 
     match arguments.revisions.as_slice() {
-        [] => Ok((Comparison { old: "HEAD".to_owned(), new: newer }, format!("HEAD → {against}"))),
+        [] => {
+            let older = if repository.unborn()? { "no commits" } else { "HEAD" };
+
+            Ok((Comparison { old: "HEAD".to_owned(), new: newer }, format!("{older} → {against}")))
+        }
         [range] if range.contains("...") => {
             refuse_staged(arguments, range)?;
             let (old, new) = halves(range, "...");
