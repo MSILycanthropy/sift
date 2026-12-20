@@ -1,0 +1,22 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"- one\\n- two\\n  - nested\\n    - deeper\\n\\n3. third\\n4. fourth\\n\\n- [ ] open\\n- [x] done\\n\")"
+---
+  1-1 │ • one
+      ╰ "• " #89ddff
+  2-2 │ • two
+      ╰ "• " #89ddff
+  3-3 │   ◦ nested
+      ╰ "◦ " #89ddff
+  4-4 │     ▪ deeper
+      ╰ "▪ " #89ddff
+  5-5 │ 
+  6-6 │ 3. third
+      ╰ "3. " #89ddff
+  7-7 │ 4. fourth
+      ╰ "4. " #89ddff
+  8-8 │ 
+  9-9 │ ☐ open
+      ╰ "☐ " #7aa2f7
+10-10 │ ☑ done
+      ╰ "☑ " #73daca

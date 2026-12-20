@@ -1,0 +1,22 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"Before.\\n\\n```rust\\nfn main() {\\n    println!(\\\"hi\\\");\\n}\\n```\\n\")"
+---
+  1-1 │ Before.
+  2-2 │ 
+  4-4 │ │ fn main() {
+      ╰ "│ " #565f89 italic
+      ╰ "fn" #bb9af7
+      ╰ "main" #7aa2f7
+      ╰ "()" #a9b1d6
+      ╰ "{" #a9b1d6
+  5-5 │ │     println!("hi");
+      ╰ "│ " #565f89 italic
+      ╰ "println!" #bb9af7
+      ╰ "(" #a9b1d6
+      ╰ "\"hi\"" #9ece6a
+      ╰ ")" #a9b1d6
+      ╰ ";" #89ddff
+  6-6 │ │ }
+      ╰ "│ " #565f89 italic
+      ╰ "}" #a9b1d6

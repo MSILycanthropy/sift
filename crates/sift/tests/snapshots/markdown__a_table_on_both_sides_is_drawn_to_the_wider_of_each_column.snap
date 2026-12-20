@@ -1,0 +1,27 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "format!(\"old\\n{}\\nnew\\n{}\", shown(&rendering.old), shown(&rendering.new))"
+---
+old
+  1-1 │ Name        │ Count
+      ╰ "Name" #c0caf5 bold
+      ╰ " │ " #89ddff
+      ╰ "Count" #c0caf5 bold
+  2-2 │ ────────────┼──────
+      ╰ "────────────┼──────" #89ddff
+  3-3 │ figs        │ 12
+      ╰ " │ " #89ddff
+  4-4 │ kiwi        │ 1
+      ╰ " │ " #89ddff
+
+new
+  1-1 │ Name        │ Count
+      ╰ "Name" #c0caf5 bold
+      ╰ " │ " #89ddff
+      ╰ "Count" #c0caf5 bold
+  2-2 │ ────────────┼──────
+      ╰ "────────────┼──────" #89ddff
+  3-3 │ figs        │ 12
+      ╰ " │ " #89ddff
+  4-4 │ dragonfruit │ 1
+      ╰ " │ " #89ddff

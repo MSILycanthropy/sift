@@ -1,6 +1,7 @@
 //! Syntax highlighting for a snapshot, as coloured byte spans per line.
 
 use std::ffi::OsStr;
+use std::fmt::Display;
 use std::ops::Range;
 use std::path::Path;
 
@@ -38,9 +39,9 @@ pub struct Syntax {
 
 /// How a theme paints one highlight name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-struct Paint {
-    color: Rgb,
-    decoration: Decoration,
+pub struct Paint {
+    pub color: Rgb,
+    pub decoration: Decoration,
 }
 
 impl Default for Syntax {
@@ -82,8 +83,39 @@ impl Syntax {
         Ok(Self { paints, foreground: Paint { color: foreground, ..Paint::default() } })
     }
 
+    pub fn foreground(&self) -> Paint {
+        self.foreground
+    }
+
+    pub fn paint(&self, name: &str) -> Paint {
+        let mut name = name;
+        loop {
+            if let Some(index) = HIGHLIGHT_NAMES.iter().position(|known| *known == name) {
+                return self.paints.get(index).copied().unwrap_or(self.foreground);
+            }
+            match name.rsplit_once('.') {
+                Some((parent, _)) => name = parent,
+                None => return self.foreground,
+            }
+        }
+    }
+
     pub fn highlight(&self, source: &Source, path: &Path) -> Result<Highlighting> {
-        self.stretches(source, path, std::slice::from_ref(&(0..source.len())))
+        self.highlight_with(source, grammar(source, path), &path.display())
+    }
+
+    pub fn highlight_as(&self, source: &Source, language: &str) -> Result<Highlighting> {
+        let grammar = from_token(&language.to_lowercase()).map(|language| language.config());
+        self.highlight_with(source, grammar, &language)
+    }
+
+    fn highlight_with(
+        &self,
+        source: &Source,
+        grammar: Option<&'static HighlightConfiguration>,
+        name: &dyn Display,
+    ) -> Result<Highlighting> {
+        self.stretches(source, grammar, name, std::slice::from_ref(&(0..source.len())))
     }
 
     pub fn highlight_lines(
@@ -96,17 +128,17 @@ impl Syntax {
         if source.text().len() <= WHOLE || 2 * wanted > source.len() {
             self.highlight(source, path)
         } else {
-            self.stretches(source, path, lines)
+            self.stretches(source, grammar(source, path), &path.display(), lines)
         }
     }
 
     fn stretches(
         &self,
         source: &Source,
-        path: &Path,
+        grammar: Option<&'static HighlightConfiguration>,
+        name: &dyn Display,
         stretches: &[Range<usize>],
     ) -> Result<Highlighting> {
-        let grammar = grammar(source, path);
         let mut highlighter = Highlighter::new();
         let mut coloured = vec![Vec::new(); source.len()];
 
@@ -123,9 +155,9 @@ impl Syntax {
             text.push_str(source.slice(stretch.clone()));
 
             let runs = match grammar {
-                Some(grammar) => self.runs(&mut highlighter, &text, grammar).map_err(|error| {
-                    Error::Parse { path: path.display().to_string(), source: error }
-                })?,
+                Some(grammar) => self
+                    .runs(&mut highlighter, &text, grammar)
+                    .map_err(|error| Error::Parse { path: name.to_string(), source: error })?,
                 None => vec![(0..text.len(), self.foreground)],
             };
             let lines = enclosing.iter().copied().chain(stretch.clone());

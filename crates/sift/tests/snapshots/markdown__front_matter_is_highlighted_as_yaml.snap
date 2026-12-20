@@ -1,0 +1,11 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"---\\ntitle: Notes\\n---\\n\\nBody.\\n\")"
+---
+  2-2 │ │ title: Notes
+      ╰ "│ " #565f89 italic
+      ╰ "title" #73daca
+      ╰ ":" #89ddff
+      ╰ "Notes" #9ece6a
+  4-4 │ 
+  5-5 │ Body.

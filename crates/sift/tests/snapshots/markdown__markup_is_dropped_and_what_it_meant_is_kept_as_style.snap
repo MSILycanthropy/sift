@@ -1,0 +1,14 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"# Title\\n\\nSome **bold**, *italic*, ~~gone~~ and `code`, with [a link](https://example.com) and <https://example.com>.\\n\")"
+---
+  1-1 │ Title
+      ╰ "Title" #7aa2f7 bold
+  2-2 │ 
+  3-3 │ Some bold, italic, gone and code, with a link and https://example.com.
+      ╰ "bold" #c0caf5 bold
+      ╰ "italic" #c0caf5 italic
+      ╰ "gone" #c0caf5 strikethrough
+      ╰ "code" #9ece6a
+      ╰ "a link" #2ac3de
+      ╰ "https://example.com" #c0caf5 underline

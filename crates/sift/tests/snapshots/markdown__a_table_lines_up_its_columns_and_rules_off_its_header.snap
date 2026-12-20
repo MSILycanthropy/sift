@@ -1,0 +1,14 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"| Name | Count |\\n|:-----|------:|\\n| apples | 3 |\\n| figs | 12 |\\n\")"
+---
+  1-1 │ Name   │ Count
+      ╰ "Name" #c0caf5 bold
+      ╰ " │ " #89ddff
+      ╰ "Count" #c0caf5 bold
+  2-2 │ ───────┼──────
+      ╰ "───────┼──────" #89ddff
+  3-3 │ apples │     3
+      ╰ " │ " #89ddff
+  4-4 │ figs   │    12
+      ╰ " │ " #89ddff

@@ -1,0 +1,9 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"> Quoted prose\\n> over two lines.\\n\\n> [!WARNING]\\n> Careful.\\n\")"
+---
+  1-2 │ ▎ Quoted prose over two lines.
+  3-3 │ 
+  4-4 │ ▎ Warning
+      ╰ "Warning" #c0caf5 bold
+  5-5 │ ▎ Careful.

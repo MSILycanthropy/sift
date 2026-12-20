@@ -51,6 +51,7 @@ lumis = { version = "0.19.7", default-features = false, features = [
     "lang-zig",
 ] }
 picker = { path = "../picker" }
+pulldown-cmark = { version = "0.13.6", default-features = false }
 ratatui.workspace = true
 serde.workspace = true
 thiserror.workspace = true

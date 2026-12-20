@@ -1,0 +1,7 @@
+---
+source: crates/sift/tests/markdown.rs
+expression: "rendered(\"The first sentence runs on\\nacross a second line\\nand a third.\\n\\nA second paragraph.\\n\")"
+---
+  1-3 │ The first sentence runs on across a second line and a third.
+  4-4 │ 
+  5-5 │ A second paragraph.
