@@ -31,6 +31,7 @@ lumis = { version = "0.19.7", default-features = false, features = [
     "lang-java",
     "lang-javascript",
     "lang-json",
+    "lang-just",
     "lang-lua",
     "lang-make",
     "lang-nix",

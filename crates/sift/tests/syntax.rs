@@ -115,6 +115,13 @@ fn a_gemfile_is_highlighted_as_ruby() {
     assert_eq!(color_of(&painted, "\"rails\""), "#9ece6a");
 }
 
+#[test]
+fn a_justfile_is_highlighted_by_its_file_name() {
+    let painted = painted("build:\n    cargo build\n", "justfile");
+
+    assert_ne!(color_of(&painted, "build"), "#c0caf5");
+}
+
 fn locale(groups: usize) -> Source {
     let mut text = String::from("en:\n");
     for group in 0..groups {
