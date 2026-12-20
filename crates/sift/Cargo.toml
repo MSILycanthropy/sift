@@ -34,6 +34,8 @@ lumis = { version = "0.19.7", default-features = false, features = [
     "lang-just",
     "lang-lua",
     "lang-make",
+    "lang-markdown",
+    "lang-markdown-inline",
     "lang-nix",
     "lang-php",
     "lang-protobuf",

@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::diff::{Painted, Row, RowKind, ScreenRow, Side};
+use crate::diff::{Decoration, Painted, Row, RowKind, ScreenRow, Side};
 use crate::theme::Tints;
 use crate::ui::Indicators;
 use hue::Rgb;
@@ -311,8 +311,23 @@ impl Rows<'_> {
                 y,
                 &run.text,
                 remaining,
-                Style::new().fg(Color::from(foreground)).bg(Color::from(background)),
+                Style::new()
+                    .fg(Color::from(foreground))
+                    .bg(Color::from(background))
+                    .add_modifier(modifier(run.decoration)),
             );
         }
     }
+}
+
+fn modifier(decoration: Decoration) -> Modifier {
+    [
+        (decoration.bold, Modifier::BOLD),
+        (decoration.italic, Modifier::ITALIC),
+        (decoration.underline, Modifier::UNDERLINED),
+        (decoration.strikethrough, Modifier::CROSSED_OUT),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .fold(Modifier::empty(), |modifiers, (_, modifier)| modifiers | modifier)
 }

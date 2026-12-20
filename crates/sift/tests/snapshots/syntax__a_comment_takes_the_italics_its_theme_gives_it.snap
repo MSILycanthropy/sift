@@ -1,0 +1,6 @@
+---
+source: crates/sift/tests/syntax.rs
+expression: "decorated(\"let name = \\\"sift\\\"; // hi\\n\", \"demo.rs\")"
+---
+"let" italic
+"// hi" italic

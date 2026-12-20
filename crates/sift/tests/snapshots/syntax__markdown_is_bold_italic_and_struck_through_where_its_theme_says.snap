@@ -1,0 +1,9 @@
+---
+source: crates/sift/tests/syntax.rs
+expression: "decorated(\"# Title\\n\\nSome **bold**, *italic* and ~~gone~~ text, with [a link](https://example.com).\\n\",\n\"notes.md\")"
+---
+"# Title" bold
+"**bold**" bold
+"*italic*" italic
+"~~gone~~" strikethrough
+"https://example.com" underline

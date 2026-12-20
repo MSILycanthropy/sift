@@ -6,12 +6,12 @@ use std::path::Path;
 
 use lumis::highlights::HIGHLIGHT_NAMES;
 use lumis::languages::{Language, LanguageConfig};
-use lumis::themes;
+use lumis::themes::{self, Style, UnderlineStyle};
 use lumis::vendor::tree_sitter_highlight::{
     self, HighlightConfiguration, HighlightEvent, Highlighter, Interrupt,
 };
 
-use crate::diff::{Highlight, Highlighting, Source, Span};
+use crate::diff::{Decoration, Highlight, Highlighting, Source, Span};
 use hue::Rgb;
 
 #[derive(Debug, thiserror::Error)]
@@ -28,12 +28,19 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// A theme's colour for every highlight name a grammar can report, by the
-/// index tree-sitter reports it under.
+/// A theme's colour and decoration for every highlight name a grammar can
+/// report, by the index tree-sitter reports it under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Syntax {
-    colors: Vec<Rgb>,
-    foreground: Rgb,
+    paints: Vec<Paint>,
+    foreground: Paint,
+}
+
+/// How a theme paints one highlight name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct Paint {
+    color: Rgb,
+    decoration: Decoration,
 }
 
 impl Default for Syntax {
@@ -59,14 +66,20 @@ impl Syntax {
     pub fn named(name: &str) -> Result<Self> {
         let theme = themes::get(name).map_err(|_| Error::UnknownTheme(name.to_owned()))?;
         let foreground = rgb(theme.fg().expect("every bundled theme has a normal foreground"));
-        let colors = HIGHLIGHT_NAMES
+        let paints = HIGHLIGHT_NAMES
             .iter()
             .map(|name| {
-                theme.get_style(name).and_then(|style| style.fg.as_deref()).map_or(foreground, rgb)
+                theme.get_style(name).map_or(
+                    Paint { color: foreground, decoration: Decoration::default() },
+                    |style| Paint {
+                        color: style.fg.as_deref().map_or(foreground, rgb),
+                        decoration: decoration(style),
+                    },
+                )
             })
             .collect();
 
-        Ok(Self { colors, foreground })
+        Ok(Self { paints, foreground: Paint { color: foreground, ..Paint::default() } })
     }
 
     pub fn highlight(&self, source: &Source, path: &Path) -> Result<Highlighting> {
@@ -130,9 +143,9 @@ impl Syntax {
         highlighter: &mut Highlighter,
         text: &str,
         grammar: &HighlightConfiguration,
-    ) -> std::result::Result<Vec<(Range<usize>, Rgb)>, tree_sitter_highlight::Error> {
-        let mut stack: Vec<Rgb> = Vec::new();
-        let mut runs: Vec<(Range<usize>, Rgb)> = Vec::new();
+    ) -> std::result::Result<Vec<(Range<usize>, Paint)>, tree_sitter_highlight::Error> {
+        let mut stack: Vec<Paint> = Vec::new();
+        let mut runs: Vec<(Range<usize>, Paint)> = Vec::new();
         let events =
             highlighter.highlight(grammar, text.as_bytes(), Interrupt::none(), |token| {
                 from_token(token).map(|language| language.config())
@@ -141,18 +154,18 @@ impl Syntax {
         for event in events {
             match event? {
                 HighlightEvent::HighlightStart { highlight, .. } => {
-                    stack.push(self.colors.get(highlight.0).copied().unwrap_or(self.foreground));
+                    stack.push(self.paints.get(highlight.0).copied().unwrap_or(self.foreground));
                 }
                 HighlightEvent::HighlightEnd => {
                     stack.pop();
                 }
                 HighlightEvent::Source { start, end } => {
-                    let color = stack.last().copied().unwrap_or(self.foreground);
+                    let paint = stack.last().copied().unwrap_or(self.foreground);
                     match runs.last_mut() {
-                        Some((range, last)) if *last == color && range.end == start => {
+                        Some((range, last)) if *last == paint && range.end == start => {
                             range.end = end;
                         }
-                        _ => runs.push((start..end, color)),
+                        _ => runs.push((start..end, paint)),
                     }
                 }
             }
@@ -225,7 +238,7 @@ fn enclosing(source: &Source, stretches: &[Range<usize>]) -> Vec<Vec<usize>> {
 fn split_into_lines<'a>(
     text: &str,
     lines: impl Iterator<Item = &'a str>,
-    runs: &[(Range<usize>, Rgb)],
+    runs: &[(Range<usize>, Paint)],
 ) -> Vec<Vec<Highlight>> {
     let text = text.as_bytes();
     let mut split = Vec::new();
@@ -236,14 +249,18 @@ fn split_into_lines<'a>(
         let end = start + line.len();
         let mut highlights: Vec<Highlight> = Vec::new();
         while runs.next_if(|(range, _)| range.end <= start).is_some() {}
-        for (range, color) in runs.clone() {
+        for (range, paint) in runs.clone() {
             if range.start >= end {
                 break;
             }
             let span =
                 Span { start: range.start.max(start) - start, end: range.end.min(end) - start };
             if span.start < span.end {
-                highlights.push(Highlight { span, color: *color });
+                highlights.push(Highlight {
+                    span,
+                    color: paint.color,
+                    decoration: paint.decoration,
+                });
             }
         }
         split.push(highlights);
@@ -256,6 +273,15 @@ fn split_into_lines<'a>(
     }
 
     split
+}
+
+fn decoration(style: &Style) -> Decoration {
+    Decoration {
+        bold: style.bold,
+        italic: style.italic,
+        underline: style.text_decoration.underline != UnderlineStyle::None,
+        strikethrough: style.text_decoration.strikethrough,
+    }
 }
 
 fn rgb(hex: &str) -> Rgb {

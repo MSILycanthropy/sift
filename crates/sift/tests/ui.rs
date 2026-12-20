@@ -7,7 +7,7 @@ use hue::Rgb;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 use sift::command::Command;
 use sift::diff::{FileDiff, Side, Source};
 use sift::theme::{Theme, TokyoNight};
@@ -87,6 +87,28 @@ fn tint(color: Color) -> char {
 #[test]
 fn a_diff_reaches_the_buffer_with_line_numbers_tints_and_emphasis() {
     insta::assert_snapshot!(rendered(64, 6, false));
+}
+
+#[test]
+fn a_keyword_its_theme_italicises_reaches_the_buffer_in_italics() {
+    let diff = FileDiff::compute(Source::new(OLD), Source::new(NEW));
+    let mut viewer =
+        Viewer::new(diff, Path::new("demo.rs"), Presentation::default(), &Theme::default())
+            .expect("fixtures highlight");
+    let mut terminal = Terminal::new(TestBackend::new(64, 6)).expect("test backend starts");
+    terminal.draw(|frame| frame.render_widget(&mut viewer, frame.area())).expect("draw succeeds");
+    let buffer = terminal.backend().buffer();
+
+    let italic: Vec<String> = (0..buffer.area().height)
+        .map(|y| {
+            (0..buffer.area().width)
+                .filter(|&x| buffer[(x, y)].modifier.contains(Modifier::ITALIC))
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect();
+
+    assert_eq!(italic, ["", "letlet", "", "", "", ""]);
 }
 
 #[test]

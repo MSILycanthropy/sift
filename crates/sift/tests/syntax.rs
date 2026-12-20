@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use sift::diff::Source;
+use sift::diff::{Decoration, Source};
 use sift::syntax::Syntax;
 
 fn painted(text: &str, path: &str) -> Vec<(String, String)> {
@@ -25,6 +25,35 @@ fn painted(text: &str, path: &str) -> Vec<(String, String)> {
                 .collect::<Vec<_>>()
         })
         .collect()
+}
+
+fn decorated(text: &str, path: &str) -> String {
+    let source = Source::new(text);
+    let highlighting = Syntax::default().highlight(&source, Path::new(path)).expect("valid source");
+    let mut out = String::new();
+
+    for index in 0..source.len() {
+        let line = source.line(index);
+        for highlight in highlighting.line(index) {
+            if highlight.decoration == Decoration::default() {
+                continue;
+            }
+            let Decoration { bold, italic, underline, strikethrough } = highlight.decoration;
+            let names = [
+                (bold, "bold"),
+                (italic, "italic"),
+                (underline, "underline"),
+                (strikethrough, "strikethrough"),
+            ]
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect::<Vec<_>>()
+            .join(" ");
+            writeln!(out, "{:?} {names}", &line[highlight.span.start..highlight.span.end])
+                .expect("writing to a String cannot fail");
+        }
+    }
+    out
 }
 
 fn color_of(painted: &[(String, String)], token: &str) -> String {
@@ -120,6 +149,19 @@ fn a_justfile_is_highlighted_by_its_file_name() {
     let painted = painted("build:\n    cargo build\n", "justfile");
 
     assert_ne!(color_of(&painted, "build"), "#c0caf5");
+}
+
+#[test]
+fn a_comment_takes_the_italics_its_theme_gives_it() {
+    insta::assert_snapshot!(decorated("let name = \"sift\"; // hi\n", "demo.rs"));
+}
+
+#[test]
+fn markdown_is_bold_italic_and_struck_through_where_its_theme_says() {
+    insta::assert_snapshot!(decorated(
+        "# Title\n\nSome **bold**, *italic* and ~~gone~~ text, with [a link](https://example.com).\n",
+        "notes.md"
+    ));
 }
 
 fn locale(groups: usize) -> Source {

@@ -67,11 +67,25 @@ impl<M: Metric> Layout<'_, M> {
     }
 }
 
-/// A byte range within a line, and the colour to paint it.
+/// What a highlight does to its text besides colouring it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a terminal attribute the others never constrain"
+)]
+pub struct Decoration {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+}
+
+/// A byte range within a line, and the colour and decoration to paint it in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Highlight {
     pub span: Span,
     pub color: Rgb,
+    pub decoration: Decoration,
 }
 
 /// One snapshot's syntax highlighting, indexed by line.
@@ -99,6 +113,7 @@ pub struct Run {
     pub text: String,
     pub emphasis: bool,
     pub color: Option<Rgb>,
+    pub decoration: Decoration,
 }
 
 /// One side of one painted row, ready to draw left to right.
@@ -219,18 +234,26 @@ impl LineLayout {
 
             let emphasised =
                 emphasis.iter().any(|span| cluster.byte >= span.start && cluster.byte < span.end);
-            let color = highlights
-                .get(highlight)
-                .filter(|found| cluster.byte >= found.span.start)
-                .map(|found| found.color);
+            let found = highlights.get(highlight).filter(|found| cluster.byte >= found.span.start);
+            let color = found.map(|found| found.color);
+            let decoration = found.map(|found| found.decoration).unwrap_or_default();
             let straddles = cluster.column < columns.start || end > columns.end;
             let text = if straddles { " " } else { &self.expanded[cluster.expanded.clone()] };
 
             match runs.last_mut() {
-                Some(run) if run.emphasis == emphasised && run.color == color => {
+                Some(run)
+                    if run.emphasis == emphasised
+                        && run.color == color
+                        && run.decoration == decoration =>
+                {
                     run.text.push_str(text);
                 }
-                _ => runs.push(Run { text: text.to_owned(), emphasis: emphasised, color }),
+                _ => runs.push(Run {
+                    text: text.to_owned(),
+                    emphasis: emphasised,
+                    color,
+                    decoration,
+                }),
             }
             width += if straddles { 1 } else { cluster.advance };
         }
