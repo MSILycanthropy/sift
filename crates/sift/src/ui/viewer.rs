@@ -1,6 +1,7 @@
 //! One file's diff, and where the reader is looking at it.
 
 use std::collections::HashSet;
+use std::mem;
 use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 
@@ -14,11 +15,12 @@ use crate::diff::{
     Align, Cell, Cells, ChangeKind, FileDiff, Highlighting, Layout, Row, RowKind, ScreenRow, Side,
     Viewport, unified,
 };
+use crate::markdown::{Rendered, Rendering};
 use crate::syntax::Syntax;
 use crate::theme::{Theme, Tints};
 use crate::ui::annotation::{cut, has_body, heading};
 use crate::ui::rows::{Boxed, Filling, Rows};
-use crate::ui::{Annotation, Body, Draw, Indicators, Mode, Presentation, Result, Spot};
+use crate::ui::{Annotation, Body, Draw, Indicators, Markdown, Mode, Presentation, Result, Spot};
 
 /// How many rows a hunk jump leaves above the hunk, and the cursor keeps from
 /// the edges of the screen.
@@ -74,6 +76,56 @@ struct Placement {
     annotation: usize,
 }
 
+/// Which source lines each rendered line of a Markdown diff came from, on
+/// both sides, so that lines shown rendered are still named as written.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) struct Origins {
+    old: Vec<Range<usize>>,
+    new: Vec<Range<usize>>,
+}
+
+impl Origins {
+    fn new(rendering: &Rendering) -> Self {
+        let origins = |rendered: &Rendered| {
+            (0..rendered.source().len()).map(|line| rendered.origin(line)).collect()
+        };
+        Self { old: origins(&rendering.old), new: origins(&rendering.new) }
+    }
+
+    fn side(&self, side: Side) -> &[Range<usize>] {
+        match side {
+            Side::Old => &self.old,
+            Side::New => &self.new,
+        }
+    }
+
+    pub(super) fn written(&self, side: Side, line: usize) -> Range<usize> {
+        self.side(side).get(line).cloned().unwrap_or(line..line + 1)
+    }
+
+    fn shown(&self, side: Side, written: usize) -> usize {
+        let lines = self.side(side);
+        lines
+            .iter()
+            .position(|origin| origin.end > written)
+            .unwrap_or_else(|| lines.len().saturating_sub(1))
+    }
+}
+
+/// A way of showing the file that the viewer is not showing now, kept whole
+/// so that switching back costs nothing: its diff, its rows and their
+/// highlighting, and for a rendering, where its lines came from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+struct Version {
+    diff: FileDiff,
+    side_by_side: Vec<Row>,
+    unified: Vec<Row>,
+    plain: bool,
+    old_syntax: Highlighting,
+    new_syntax: Highlighting,
+    origins: Option<Origins>,
+}
+
 /// A view of one diff, and where the reader is looking at it.
 pub struct Viewer {
     diff: FileDiff,
@@ -106,6 +158,8 @@ pub struct Viewer {
     bodies: Vec<Buffer>,
     bodies_width: Option<(u16, u16)>,
     headings: Vec<usize>,
+    origins: Option<Origins>,
+    other: Option<Version>,
 }
 
 /// One screen row: a wrapped piece of a diff row, a run of unchanged lines
@@ -139,6 +193,7 @@ impl Viewer {
             Align { emphasis: presentation.emphasis, ..Align::default() }.rows(&diff);
         let unified = unified(&side_by_side);
         let plain = diff.changes.iter().all(|change| change.kind == ChangeKind::Equal);
+        let other = rendered(&diff, path, presentation, &theme.syntax)?;
 
         let mut viewer = Self {
             plain,
@@ -171,7 +226,15 @@ impl Viewer {
             bodies: Vec::new(),
             bodies_width: None,
             headings: Vec::new(),
+            origins: None,
+            other,
         };
+        if presentation.markdown == Markdown::Rendered
+            && let Some(mut rendered) = viewer.other.take()
+        {
+            viewer.exchange(&mut rendered);
+            viewer.other = Some(rendered);
+        }
         viewer.highlight()?;
 
         Ok(viewer)
@@ -183,6 +246,14 @@ impl Viewer {
 
     pub fn wrap(&self) -> bool {
         self.presentation.wrap
+    }
+
+    pub fn markdown(&self) -> Markdown {
+        self.presentation.markdown
+    }
+
+    pub fn is_markdown(&self) -> bool {
+        self.other.is_some()
     }
 
     pub fn scroll_by(&mut self, rows: isize) {
@@ -218,7 +289,7 @@ impl Viewer {
         let Some(line) = wanted else {
             return Ok(());
         };
-        let wanted = line.saturating_sub(1);
+        let wanted = self.shown_line(Side::New, line.saturating_sub(1));
         let rows = self.rows();
         let folded = self
             .closed()
@@ -258,6 +329,7 @@ impl Viewer {
             Command::ScrollRight => self.left += 4,
             Command::ToggleWrapping => self.toggle_wrapping(),
             Command::ToggleLayout => self.toggle_layout(),
+            Command::ToggleMarkdown => self.toggle_markdown()?,
             Command::NextHunk => {
                 self.next_hunk();
             }
@@ -318,6 +390,71 @@ impl Viewer {
             Mode::SideBySide => Mode::Unified,
             Mode::Unified => Mode::SideBySide,
         };
+    }
+
+    fn toggle_markdown(&mut self) -> Result<()> {
+        let Some(mut other) = self.other.take() else {
+            return Ok(());
+        };
+        let mark = self.mark.take().map(|mark| self.written_mark(mark));
+        let held = self.held.take().map(|mark| self.written_mark(mark));
+        self.exchange(&mut other);
+        self.other = Some(other);
+        self.mark = mark.map(|mark| self.shown_mark(mark));
+        self.held = held.map(|mark| self.shown_mark(mark));
+        self.presentation.markdown = match self.presentation.markdown {
+            Markdown::Rendered => Markdown::Raw,
+            Markdown::Raw => Markdown::Rendered,
+        };
+        self.opened.clear();
+        self.left = 0;
+        self.laid_out = None;
+
+        self.highlight()
+    }
+
+    fn exchange(&mut self, version: &mut Version) {
+        mem::swap(&mut self.diff, &mut version.diff);
+        mem::swap(&mut self.side_by_side, &mut version.side_by_side);
+        mem::swap(&mut self.unified, &mut version.unified);
+        mem::swap(&mut self.plain, &mut version.plain);
+        mem::swap(&mut self.old_syntax, &mut version.old_syntax);
+        mem::swap(&mut self.new_syntax, &mut version.new_syntax);
+        mem::swap(&mut self.origins, &mut version.origins);
+    }
+
+    fn written(&self) -> &FileDiff {
+        match (&self.origins, &self.other) {
+            (Some(_), Some(other)) => &other.diff,
+            _ => &self.diff,
+        }
+    }
+
+    fn written_line(&self, side: Side, line: usize) -> Range<usize> {
+        self.origins.as_ref().map_or(line..line + 1, |origins| origins.written(side, line))
+    }
+
+    fn written_lines(&self, side: Side, lines: &RangeInclusive<usize>) -> RangeInclusive<usize> {
+        let first = self.written_line(side, lines.start().saturating_sub(1)).start;
+        let end = self.written_line(side, lines.end().saturating_sub(1)).end;
+
+        first + 1..=end
+    }
+
+    fn shown_line(&self, side: Side, written: usize) -> usize {
+        self.origins.as_ref().map_or(written, |origins| origins.shown(side, written))
+    }
+
+    fn written_mark(&self, mark: Mark) -> Mark {
+        Mark { line: self.written_line(mark.side, mark.line).start, ..mark }
+    }
+
+    fn shown_mark(&self, mark: Mark) -> Mark {
+        Mark { line: self.shown_line(mark.side, mark.line), ..mark }
+    }
+
+    fn wraps(&self) -> bool {
+        self.presentation.wrap || self.origins.is_some()
     }
 
     fn expand(&mut self) -> Result<()> {
@@ -466,9 +603,10 @@ impl Viewer {
 
     pub fn text(&self) -> Option<String> {
         let (side, lines) = self.selection()?;
+        let written = self.written();
         let source = match side {
-            Side::Old => &self.diff.old,
-            Side::New => &self.diff.new,
+            Side::Old => &written.old,
+            Side::New => &written.new,
         };
         let text: Vec<&str> = lines
             .filter_map(|line| line.checked_sub(1))
@@ -481,18 +619,21 @@ impl Viewer {
 
     pub fn selection(&self) -> Option<(Side, RangeInclusive<usize>)> {
         match self.selected() {
-            Some((side, indices)) => Some((side, self.lines_on(side, indices)?)),
-            None => match self.cursor()? {
-                Spot::Line { side, line } => Some((side, line..=line)),
-                Spot::File => None,
-            },
+            Some((side, indices)) => {
+                let lines = self.lines_on(side, indices)?;
+                Some((side, self.written_lines(side, &lines)))
+            }
+            None => self.under_cursor(),
         }
     }
 
     pub fn located(&self) -> Option<RangeInclusive<usize>> {
-        let newer = self.selected().and_then(|(_, indices)| self.lines_on(Side::New, indices));
+        let newer = self
+            .selected()
+            .and_then(|(_, indices)| self.lines_on(Side::New, indices))
+            .or_else(|| self.shown_new_line().map(|line| line..=line));
 
-        newer.or_else(|| self.line().map(|line| line..=line))
+        newer.map(|lines| self.written_lines(Side::New, &lines))
     }
 
     fn selected(&self) -> Option<(Side, RangeInclusive<usize>)> {
@@ -537,6 +678,9 @@ impl Viewer {
     }
 
     fn highlight(&mut self) -> Result<()> {
+        if self.origins.is_some() {
+            return Ok(());
+        }
         let rows = self.rows();
         let closed = self.closed();
         let old = closed.iter().map(|range| {
@@ -776,6 +920,10 @@ impl Viewer {
     }
 
     pub fn line(&self) -> Option<usize> {
+        self.shown_new_line().map(|line| self.written_line(Side::New, line - 1).start + 1)
+    }
+
+    fn shown_new_line(&self) -> Option<usize> {
         let rows = self.rows();
         let reading = self.cursor.min(self.screen.len());
 
@@ -792,21 +940,32 @@ impl Viewer {
     }
 
     pub fn cursor(&self) -> Option<Spot> {
-        let painted = match self.screen.get(self.cursor)? {
-            Line::Text(painted) => painted,
-            Line::Fold { .. } => return None,
-            Line::Annotation { index, .. } => {
-                return self.annotations.get(*index).map(|annotation| annotation.anchor.spot);
-            }
-        };
-        let row = &self.rows()[painted.row];
-        let side = self.side_of(row);
+        if let Some(Line::Annotation { index, .. }) = self.screen.get(self.cursor) {
+            return self.annotations.get(*index).map(|annotation| annotation.anchor.spot);
+        }
 
-        cell(row, side).line.map(|line| Spot::Line { side, line: line + 1 })
+        self.under_cursor().map(|(side, lines)| Spot::Line { side, line: *lines.start() })
+    }
+
+    fn under_cursor(&self) -> Option<(Side, RangeInclusive<usize>)> {
+        match self.screen.get(self.cursor)? {
+            Line::Text(painted) => {
+                let row = &self.rows()[painted.row];
+                let side = self.side_of(row);
+                let line = cell(row, side).line?;
+                let written = self.written_line(side, line);
+                Some((side, written.start + 1..=written.end))
+            }
+            Line::Fold { .. } => None,
+            Line::Annotation { index, .. } => match self.annotations.get(*index)?.anchor.spot {
+                Spot::Line { side, line } => Some((side, line..=line)),
+                Spot::File => None,
+            },
+        }
     }
 
     fn go_to(&mut self, line: usize) {
-        let wanted = line.saturating_sub(1);
+        let wanted = self.shown_line(Side::New, line.saturating_sub(1));
         let rows = self.rows();
         let target = self.screen.iter().position(|line| match line {
             Line::Text(painted) => {
@@ -894,7 +1053,9 @@ impl Viewer {
                 let annotation = self.annotations.get(*index)?;
                 let (side, line) = match annotation.anchor.spot {
                     Spot::File => (Side::New, 0),
-                    Spot::Line { side, line } => (side, line.saturating_sub(1)),
+                    Spot::Line { side, line } => {
+                        (side, self.shown_line(side, line.saturating_sub(1)))
+                    }
                 };
                 Some(Mark {
                     side,
@@ -1007,7 +1168,8 @@ impl Viewer {
         if !self.presentation.line_numbers {
             return 0;
         }
-        let widest = self.diff.old.len().max(self.diff.new.len()).max(1);
+        let written = self.written();
+        let widest = written.old.len().max(written.new.len()).max(1);
         u16::try_from(widest.to_string().len()).unwrap_or(u16::MAX)
     }
 
@@ -1034,13 +1196,8 @@ impl Viewer {
         }
         let pane = self.pane();
         let across = self.across(Spot::File);
-        let geometry = Geometry {
-            pane,
-            across,
-            wrap: self.presentation.wrap,
-            left: self.left,
-            mode: self.shown(),
-        };
+        let geometry =
+            Geometry { pane, across, wrap: self.wraps(), left: self.left, mode: self.shown() };
         if self.laid_out == Some(geometry) {
             return;
         }
@@ -1062,7 +1219,8 @@ impl Viewer {
             viewport: Viewport {
                 width: usize::from(pane),
                 tab_width: self.presentation.tab_width,
-                wrap: self.presentation.wrap,
+                wrap: self.wraps(),
+                word_wrap: self.origins.is_some(),
                 scroll: self.left,
             },
             metric: &Cells,
@@ -1180,12 +1338,13 @@ impl Viewer {
             .iter()
             .enumerate()
             .filter_map(|(annotation, placing)| {
-                let (lines, line) = match placing.anchor.spot {
+                let (lines, side, line) = match placing.anchor.spot {
                     Spot::File => return Some(Placement { row: None, annotation }),
-                    Spot::Line { side: Side::Old, line } => (&old, line),
-                    Spot::Line { side: Side::New, line } => (&new, line),
+                    Spot::Line { side: Side::Old, line } => (&old, Side::Old, line),
+                    Spot::Line { side: Side::New, line } => (&new, Side::New, line),
                 };
-                let row = lines.get(line.checked_sub(1)?).copied().flatten()?;
+                let shown = self.shown_line(side, line.checked_sub(1)?);
+                let row = lines.get(shown).copied().flatten()?;
                 Some(Placement { row: Some(row), annotation })
             })
             .collect();
@@ -1262,6 +1421,7 @@ impl Widget for &mut Viewer {
             left: area.x,
             width: area.width,
             first: (1, 1),
+            origins: self.origins.as_ref(),
         };
         let rows = self.rows();
         let under = self.cursor..=self.end_of(self.cursor);
@@ -1439,4 +1599,37 @@ fn headings(screen: &[Line]) -> Vec<usize> {
             matches!(line, Line::Annotation { row: 0, .. }).then_some(index)
         })
         .collect()
+}
+
+fn rendered(
+    diff: &FileDiff,
+    path: &Path,
+    presentation: Presentation,
+    syntax: &Syntax,
+) -> Result<Option<Version>> {
+    let markdown = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension.to_lowercase().as_str(), "md" | "markdown"));
+    if !markdown {
+        return Ok(None);
+    }
+
+    let rendering = Rendering::new(diff, syntax)?;
+    let diff = FileDiff::compute_with(
+        rendering.old.source().clone(),
+        rendering.new.source().clone(),
+        presentation.whitespace,
+    );
+    let side_by_side = Align { emphasis: presentation.emphasis, ..Align::default() }.rows(&diff);
+
+    Ok(Some(Version {
+        unified: unified(&side_by_side),
+        side_by_side,
+        plain: diff.changes.iter().all(|change| change.kind == ChangeKind::Equal),
+        old_syntax: rendering.old.highlighting().clone(),
+        new_syntax: rendering.new.highlighting().clone(),
+        origins: Some(Origins::new(&rendering)),
+        diff,
+    }))
 }

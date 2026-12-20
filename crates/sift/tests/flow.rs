@@ -150,3 +150,21 @@ fn colours_survive_a_wrap_alongside_emphasis() {
         wrapped(24)
     ));
 }
+
+#[test]
+fn wrapping_at_words_breaks_after_the_last_space_that_fits() {
+    let viewport = Viewport { word_wrap: true, ..wrapped(16) };
+
+    insta::assert_snapshot!(highlighted(
+        "let s = \"one two three four five\";\n",
+        "let s = \"one two three four five six\";\n",
+        viewport
+    ));
+}
+
+#[test]
+fn a_word_wider_than_the_pane_still_breaks_at_its_edge_when_wrapping_at_words() {
+    let viewport = Viewport { word_wrap: true, ..wrapped(8) };
+
+    insta::assert_snapshot!(highlighted("abcdefghijklmnop\n", "abcdefghijklmnopq\n", viewport));
+}

@@ -16,8 +16,8 @@ use crate::diff::{FileDiff, Side, Whitespace};
 use crate::git::{Content, FileChange, Status};
 use crate::theme::Theme;
 use crate::ui::{
-    Anchor, Annotation, Error, Landing, Location, Mode, PEEKING, Presentation, Request, Result,
-    Row, SELECTING, Selection, Spot, Tree, Viewer,
+    Anchor, Annotation, Error, Landing, Location, MARKDOWN, Markdown, Mode, PEEKING, Presentation,
+    Request, Result, Row, SELECTING, Selection, Spot, Tree, Viewer,
 };
 use hue::Rgb;
 
@@ -281,6 +281,9 @@ impl Review {
         }
         if self.peek.is_some() {
             holding.push(PEEKING);
+        }
+        if self.shown().is_some_and(Viewer::is_markdown) {
+            holding.push(MARKDOWN);
         }
 
         holding
@@ -794,6 +797,7 @@ impl Review {
         if let Some(viewer) = &self.viewer {
             self.presentation.mode = viewer.mode();
             self.presentation.wrap = viewer.wrap();
+            self.presentation.markdown = viewer.markdown();
         }
     }
 
@@ -868,10 +872,18 @@ impl Review {
             Mode::SideBySide => "side by side",
             Mode::Unified => "unified",
         };
-        match self.presentation.whitespace {
-            Whitespace::Compare => layout.to_owned(),
-            Whitespace::Ignore => format!("{layout} · ignoring whitespace"),
+        let mut parts = vec![layout];
+        if self
+            .viewer
+            .as_ref()
+            .is_some_and(|viewer| viewer.is_markdown() && viewer.markdown() == Markdown::Rendered)
+        {
+            parts.push("rendered");
         }
+        if self.presentation.whitespace == Whitespace::Ignore {
+            parts.push("ignoring whitespace");
+        }
+        parts.join(" · ")
     }
 
     pub fn tabbed(&self) -> usize {

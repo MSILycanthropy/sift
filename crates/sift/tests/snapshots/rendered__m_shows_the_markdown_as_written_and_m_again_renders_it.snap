@@ -1,0 +1,21 @@
+---
+source: crates/sift/tests/rendered.rs
+expression: written
+---
+1 # Notes                              │1 # Notes
+........................................:::::::::::::::::::::::::::::::::::::::
+2                                      │2
+
+3 Sift shows a diff                    │3 Sift shows a diff
+
+4 of **prose** as prose.               │4 of **prose** as rendered prose.
+---------------------------------------.++++++++++++++++++#########++++++++++++
+5                                      │5
+
+6 - one                                │6 - one
+
+7 - two                                │7 - two
+
+                                       │8 - three
+                                       .+++++++++++++++++++++++++++++++++++++++
+8                                      │9

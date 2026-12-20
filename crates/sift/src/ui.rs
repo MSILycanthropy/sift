@@ -21,6 +21,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Syntax(#[from] crate::syntax::Error),
+    #[error(transparent)]
+    Markdown(#[from] crate::markdown::Error),
     #[error("two annotations share the id {0}")]
     DuplicateAnnotation(String),
 }
@@ -47,6 +49,26 @@ pub enum Mode {
     Unified,
 }
 
+/// Whether a Markdown file is shown rendered, or as it is written.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Deserialize,
+    serde::Serialize,
+    clap::ValueEnum,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Markdown {
+    #[default]
+    Rendered,
+    Raw,
+}
+
 /// What marks a changed line beside its number, besides its background: a
 /// bar, git's `+` and `-`, or nothing.
 #[derive(
@@ -69,8 +91,8 @@ pub enum Indicators {
     Signs,
 }
 
-/// How a diff is first drawn. Keys change the layout, the wrapping and the
-/// whitespace from there.
+/// How a diff is first drawn. Keys change the layout, the wrapping, the
+/// whitespace and how Markdown is shown from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Presentation {
     pub mode: Mode,
@@ -82,6 +104,7 @@ pub struct Presentation {
     pub whitespace: crate::diff::Whitespace,
     pub context: usize,
     pub emphasis: crate::diff::Emphasis,
+    pub markdown: Markdown,
 }
 
 impl Default for Presentation {
@@ -96,6 +119,7 @@ impl Default for Presentation {
             whitespace: crate::diff::Whitespace::default(),
             context: 3,
             emphasis: crate::diff::Emphasis::default(),
+            markdown: Markdown::default(),
         }
     }
 }
@@ -189,3 +213,6 @@ pub const SELECTING: &str = "selecting";
 
 /// The condition that holds while a file outside the review is open.
 pub const PEEKING: &str = "peeking";
+
+/// The condition that holds while the file shown is Markdown.
+pub const MARKDOWN: &str = "markdown";

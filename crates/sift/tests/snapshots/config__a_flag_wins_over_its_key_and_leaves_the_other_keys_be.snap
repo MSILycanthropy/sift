@@ -1,5 +1,5 @@
 ---
-source: tests/config.rs
+source: crates/sift/tests/config.rs
 expression: "file.over(flags).parse::<File>().expect(\"both are configs\")"
 ---
 File {
@@ -31,6 +31,7 @@ File {
         emphasis: Some(
             Characters,
         ),
+        markdown: None,
         theme: Some(
             TokyoNight,
         ),

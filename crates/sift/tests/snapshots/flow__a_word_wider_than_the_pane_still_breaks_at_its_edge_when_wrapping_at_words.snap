@@ -1,0 +1,12 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "highlighted(\"abcdefghijklmnop\\n\", \"abcdefghijklmnopq\\n\", viewport)"
+---
+ 0   old #c0caf5⟦⟧"abcdefgh"
+ 0   new #c0caf5⟦⟧"abcdefgh"
+ 0 ↳ old #c0caf5⟦⟧"ijklmnop"
+ 0 ↳ new #c0caf5⟦⟧"ijklmnop"
+ 0 ↳ old 
+ 0 ↳ new #c0caf5⟦⟧"q"
+ 1   old 
+ 1   new

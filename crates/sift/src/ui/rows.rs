@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use crate::diff::{Decoration, Painted, Row, RowKind, ScreenRow, Side};
 use crate::theme::Tints;
 use crate::ui::Indicators;
+use crate::ui::viewer::Origins;
 use hue::Rgb;
 
 /// One row of an annotation, ready to paint: where its box starts, what it
@@ -51,6 +52,7 @@ pub(super) struct Rows<'a> {
     pub(super) left: u16,
     pub(super) width: u16,
     pub(super) first: (usize, usize),
+    pub(super) origins: Option<&'a Origins>,
 }
 
 impl Rows<'_> {
@@ -221,7 +223,16 @@ impl Rows<'_> {
             return (None, None);
         }
 
-        (row.old.line.map(|line| line + self.first.0), row.new.line.map(|line| line + self.first.1))
+        let number = |side: Side, line: Option<usize>, first: usize| {
+            line.map(|line| {
+                self.origins.map_or(line, |origins| origins.written(side, line).start) + first
+            })
+        };
+
+        (
+            number(Side::Old, row.old.line, self.first.0),
+            number(Side::New, row.new.line, self.first.1),
+        )
     }
 
     fn under_cursor(&self, wash: Wash) -> Wash {

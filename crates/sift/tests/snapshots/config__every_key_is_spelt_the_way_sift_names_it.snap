@@ -1,5 +1,5 @@
 ---
-source: tests/config.rs
+source: crates/sift/tests/config.rs
 expression: "settings.parse::<File>().expect(\"every value is known\")"
 ---
 File {
@@ -31,6 +31,7 @@ File {
         emphasis: Some(
             Characters,
         ),
+        markdown: None,
         theme: Some(
             TokyoNight,
         ),

@@ -44,7 +44,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub const SECTIONS: [&str; 4] = ["General", "Files", "Diff", "View"];
 
 /// The commands the footer names, most wanted first.
-pub const HINTED: [&str; 9] = [
+pub const HINTED: [&str; 10] = [
     "next-hunk",
     "next-file",
     "toggle-viewed",
@@ -52,6 +52,7 @@ pub const HINTED: [&str; 9] = [
     "find-file",
     "edit",
     "toggle-layout",
+    "toggle-markdown",
     "settings",
     "quit",
 ];

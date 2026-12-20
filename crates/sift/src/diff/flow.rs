@@ -28,12 +28,13 @@ pub struct Viewport {
     pub width: usize,
     pub tab_width: usize,
     pub wrap: bool,
+    pub word_wrap: bool,
     pub scroll: usize,
 }
 
 impl Default for Viewport {
     fn default() -> Self {
-        Self { width: 80, tab_width: 4, wrap: false, scroll: 0 }
+        Self { width: 80, tab_width: 4, wrap: false, word_wrap: false, scroll: 0 }
     }
 }
 
@@ -146,7 +147,7 @@ impl<M: Metric> Painter<'_, M> {
         let layout = LineLayout::new(source.line(line), self.viewport.tab_width, self.metric);
 
         let windows = if self.viewport.wrap {
-            layout.wrap(self.viewport.width)
+            layout.wrap(self.viewport.width, self.viewport.word_wrap)
         } else {
             iter::once(self.viewport.scroll..self.viewport.scroll + self.viewport.width).collect()
         };
@@ -200,17 +201,23 @@ impl LineLayout {
         Self { expanded, clusters, width: column }
     }
 
-    fn wrap(&self, width: usize) -> Vec<Range<usize>> {
+    fn wrap(&self, width: usize, words: bool) -> Vec<Range<usize>> {
         if width == 0 || self.clusters.is_empty() {
             return iter::once(0..0).collect();
         }
 
         let mut windows = Vec::new();
         let mut start = 0;
+        let mut gap = None;
         for cluster in &self.clusters {
             if cluster.column + cluster.advance > start + width {
-                windows.push(start..cluster.column);
-                start = cluster.column;
+                let end = gap.filter(|&gap| gap > start).unwrap_or(cluster.column);
+                windows.push(start..end);
+                start = end;
+                gap = None;
+            }
+            if words && self.expanded[cluster.expanded.clone()].chars().all(char::is_whitespace) {
+                gap = Some(cluster.column + cluster.advance);
             }
         }
         windows.push(start..self.width.max(start));

@@ -2,7 +2,7 @@
 
 use keys::{Keymap, keymap};
 
-use crate::ui::{PEEKING, SELECTING};
+use crate::ui::{MARKDOWN, PEEKING, SELECTING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
@@ -45,6 +45,7 @@ pub enum Command {
     ToggleLayout,
     ToggleWrapping,
     ToggleWhitespace,
+    ToggleMarkdown,
     NextAnnotation,
     PreviousAnnotation,
     ClearSelection,
@@ -156,6 +157,7 @@ pub fn keymap() -> Keymap<Command> {
             "toggle-layout" => C::ToggleLayout, "Split or unified", ["s"], hint: "layout";
             "toggle-wrapping" => C::ToggleWrapping, "Wrap long lines", ["w", "A-z"];
             "toggle-whitespace" => C::ToggleWhitespace, "Ignore whitespace", ["W"];
+            "toggle-markdown" => C::ToggleMarkdown, "Rendered or raw Markdown", ["m"], hint: "markdown", when: MARKDOWN;
         }
         "Annotations" {
             "next-annotation" => C::NextAnnotation, "Next annotation", ["]d", "F8"];

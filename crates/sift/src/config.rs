@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::diff::{Emphasis, Whitespace};
 use crate::theme::Scheme;
-use crate::ui::{Indicators, Mode, Presentation};
+use crate::ui::{Indicators, Markdown, Mode, Presentation};
 
 /// Sift's settings, each one a key in `config.toml` and a flag of the same
 /// name. A key left unset falls back to the layer under it, and then to the
@@ -56,6 +56,8 @@ pub struct Config {
     pub context: Option<usize>,
     #[arg(long, value_enum, help = "What stands out within a changed line")]
     pub emphasis: Option<Emphasis>,
+    #[arg(long, value_enum, help = "Markdown files rendered, or as they are written")]
+    pub markdown: Option<Markdown>,
     #[arg(long, value_enum, help = "Your terminal's own colours, or a theme built into Sift")]
     pub theme: Option<Scheme>,
     #[arg(
@@ -94,6 +96,7 @@ impl Config {
             whitespace: Some(presentation.whitespace),
             context: Some(presentation.context),
             emphasis: Some(presentation.emphasis),
+            markdown: Some(presentation.markdown),
             theme: Some(self.theme.unwrap_or_default()),
             syntax_theme: Some(self.syntax_theme.clone().unwrap_or_default()),
         }
@@ -112,6 +115,7 @@ impl Config {
             whitespace: self.whitespace.unwrap_or(default.whitespace),
             context: self.context.unwrap_or(default.context),
             emphasis: self.emphasis.unwrap_or(default.emphasis),
+            markdown: self.markdown.unwrap_or(default.markdown),
         }
     }
 }

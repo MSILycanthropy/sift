@@ -131,6 +131,7 @@ impl Excerpt {
                 width: usize::from(self.pane(width)),
                 tab_width: self.presentation.tab_width,
                 wrap: self.presentation.wrap,
+                word_wrap: false,
                 scroll: 0,
             },
             metric: &Cells,
@@ -166,6 +167,7 @@ impl Draw for Excerpt {
             left: area.x,
             width: area.width,
             first: self.first,
+            origins: None,
         };
         for (y, painted) in (area.y..area.bottom()).zip(&laid) {
             let row = &self.rows[painted.row];
