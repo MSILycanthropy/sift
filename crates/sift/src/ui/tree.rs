@@ -26,15 +26,20 @@ pub struct Tree {
 
 impl Tree {
     pub fn of(changes: &[FileChange]) -> Self {
+        let mut tree = Self::default();
+        tree.regrow(changes);
+
+        tree
+    }
+
+    pub fn regrow(&mut self, changes: &[FileChange]) {
         let mut root = Node::default();
         for (index, change) in changes.iter().enumerate() {
             root.sow(&change.path, index);
         }
 
-        let mut tree = Self { root, shut: HashSet::new(), rows: Vec::new() };
-        tree.spread();
-
-        tree
+        self.root = root;
+        self.spread();
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -56,6 +61,10 @@ impl Tree {
 
     pub fn row_of(&self, path: &Path) -> Option<usize> {
         self.rows.iter().position(|row| row.path == path)
+    }
+
+    pub fn row_showing(&self, path: &Path) -> Option<usize> {
+        self.rows.iter().rposition(|row| path.starts_with(&row.path))
     }
 
     fn spread(&mut self) {

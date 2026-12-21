@@ -1,0 +1,8 @@
+---
+source: crates/sift/tests/tree.rs
+expression: drawn(&tree)
+---
+▾ src
+    git.rs
+    ui.rs
+▸ tests

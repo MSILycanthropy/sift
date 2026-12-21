@@ -287,6 +287,30 @@ fn a_rescan_that_adds_a_file_above_the_selection_keeps_the_file_you_were_reading
 }
 
 #[test]
+fn a_rescan_keeps_a_shut_folder_shut_with_the_cursor_on_it_when_it_hides_your_file() {
+    let changes = || {
+        vec![
+            modified("src/total.rs", "let total = 1;\n", "let total = 42;\n"),
+            modified("tests/total.rs", "let total = 1;\n", "let total = 42;\n"),
+        ]
+    };
+    let (mut review, mut terminal) = review(changes());
+    for row in [4, 3, 3] {
+        review.mouse(click(6, row)).expect("the fixtures highlight");
+        terminal
+            .draw(|frame| frame.render_widget(&mut review, frame.area()))
+            .expect("draw succeeds");
+    }
+
+    let mut grown = changes();
+    grown.push(added("tests/more.rs", "fn more() {}\n"));
+    review.refresh(grown).expect("the fixtures highlight");
+    terminal.draw(|frame| frame.render_widget(&mut review, frame.area())).expect("draw succeeds");
+
+    insta::assert_snapshot!(describe(terminal.backend().buffer()));
+}
+
+#[test]
 fn a_rescan_that_drops_the_file_you_were_reading_falls_back_to_the_first() {
     let mut review = Review::new(fixtures(), Presentation::default(), Theme::default())
         .expect("the fixtures highlight");

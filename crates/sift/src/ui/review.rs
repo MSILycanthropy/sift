@@ -755,14 +755,14 @@ impl Review {
             .map(|peek| peek.path.clone());
 
         self.changes = changes;
-        self.tree = Tree::of(&self.changes);
+        self.tree.regrow(&self.changes);
         let kept =
             reading.and_then(|path| self.changes.iter().position(|change| change.path == path));
         self.opened = kept.unwrap_or_default();
         self.selected = self
             .changes
             .get(self.opened)
-            .and_then(|change| self.tree.row_of(&change.path))
+            .and_then(|change| self.tree.row_showing(&change.path))
             .unwrap_or_default();
         self.first = 0;
 

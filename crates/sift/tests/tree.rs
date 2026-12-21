@@ -76,3 +76,22 @@ fn toggling_a_file_does_nothing() {
 
     assert_eq!(drawn(&tree), before);
 }
+
+#[test]
+fn a_shut_directory_stays_shut_when_the_tree_regrows() {
+    let mut tree = Tree::of(&changed(&["src/git.rs", "tests/ui.rs"]));
+    let tests = tree.row_of(&PathBuf::from("tests")).expect("tests is a row");
+    tree.toggle(tests);
+    tree.regrow(&changed(&["src/git.rs", "src/ui.rs", "tests/ui.rs", "tests/git.rs"]));
+
+    insta::assert_snapshot!(drawn(&tree));
+}
+
+#[test]
+fn a_file_hidden_in_a_shut_directory_is_shown_by_that_directory() {
+    let mut tree = Tree::of(&changed(&["src/git.rs", "tests/ui/tab.rs", "tests/git.rs"]));
+    let tests = tree.row_of(&PathBuf::from("tests")).expect("tests is a row");
+    tree.toggle(tests);
+
+    assert_eq!(tree.row_showing(&PathBuf::from("tests/ui/tab.rs")), Some(tests));
+}
