@@ -1,0 +1,7 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(20))"
+---
+ 0   │              deeply      │              deeply│
+ 0 ↳ │nested words here         │nested words here│
+ 1   │                          ││

@@ -59,8 +59,8 @@ const LONG_CALL_NEW: &str = "let result = compute(alpha, beta, GAMMA, delta, eps
 
 #[test]
 fn emphasis_survives_a_wrap_that_cuts_through_it() {
-    let old = "let message = format!(\"hello there {name}\");\n";
-    let new = "let message = format!(\"goodbye for now {name}\");\n";
+    let old = "let greeting = hello_there_to_everyone_listening;\n";
+    let new = "let greeting = goodbye_now_to_everyone_listening;\n";
     insta::assert_snapshot!(screen(old, new, wrapped(26)));
 }
 
@@ -73,8 +73,8 @@ fn tabs_expand_to_stops_and_carry_their_spans_with_them() {
 
 #[test]
 fn wide_glyphs_are_never_split_across_a_break() {
-    let old = "label = \"日本語のテキスト\"\n";
-    let new = "label = \"日本語のテキスト!\"\n";
+    let old = "\"日本語のテキストを長く書いた\"\n";
+    let new = "\"日本語のテキストを長く書いた!\"\n";
     insta::assert_snapshot!(screen(old, new, wrapped(20)));
 }
 
@@ -152,19 +152,69 @@ fn colours_survive_a_wrap_alongside_emphasis() {
 }
 
 #[test]
-fn wrapping_at_words_breaks_after_the_last_space_that_fits() {
-    let viewport = Viewport { word_wrap: true, ..wrapped(16) };
-
+fn wrapping_breaks_after_the_last_space_that_fits() {
     insta::assert_snapshot!(highlighted(
         "let s = \"one two three four five\";\n",
         "let s = \"one two three four five six\";\n",
-        viewport
+        wrapped(16)
     ));
 }
 
 #[test]
-fn a_word_wider_than_the_pane_still_breaks_at_its_edge_when_wrapping_at_words() {
-    let viewport = Viewport { word_wrap: true, ..wrapped(8) };
+fn a_word_wider_than_the_pane_still_breaks_at_its_edge() {
+    insta::assert_snapshot!(highlighted("abcdefghijklmnop\n", "abcdefghijklmnopq\n", wrapped(8)));
+}
 
-    insta::assert_snapshot!(highlighted("abcdefghijklmnop\n", "abcdefghijklmnopq\n", viewport));
+#[test]
+fn a_row_breaks_after_a_comma_rather_than_inside_the_next_argument() {
+    let line = "compute(alpha,beta,gamma,delta)\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(16)));
+}
+
+#[test]
+fn a_row_breaks_after_a_dot_in_a_method_chain() {
+    let line = "items.iter().filter(keep).collect()\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(14)));
+}
+
+#[test]
+fn a_row_breaks_before_an_opening_bracket() {
+    let line = "very_long_function_name(argument)\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(26)));
+}
+
+#[test]
+fn closing_punctuation_stays_together_at_a_break() {
+    let line = "outer(inner(value));more\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(20)));
+}
+
+#[test]
+fn spaces_at_a_break_stay_on_the_row_they_end_and_never_start_the_next() {
+    let line = "one two   three\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(8)));
+}
+
+#[test]
+fn continuation_rows_hang_at_the_line_s_own_indentation() {
+    let line = "        let total = alpha + beta + gamma;\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(24)));
+}
+
+#[test]
+fn tab_indentation_hangs_at_its_expanded_width() {
+    let line = "\t\treturn compute(alpha, beta, gamma);\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(22)));
+}
+
+#[test]
+fn indentation_deeper_than_half_the_pane_does_not_hang() {
+    let line = "              deeply nested words here\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(20)));
+}
+
+#[test]
+fn a_word_too_wide_for_a_hanging_row_breaks_at_the_row_s_edge() {
+    let line = "    call(abcdefghijklmnopqrstuvwxyz)\n";
+    insta::assert_snapshot!(screen(line, line, wrapped(12)));
 }

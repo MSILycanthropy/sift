@@ -1,0 +1,10 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(12))"
+---
+ 0   │    call                  │    call│
+ 0 ↳ │    (abcdefg              │    (abcdefg│
+ 0 ↳ │    hijklmno              │    hijklmno│
+ 0 ↳ │    pqrstuvw              │    pqrstuvw│
+ 0 ↳ │    xyz)                  │    xyz)│
+ 1   │                          ││

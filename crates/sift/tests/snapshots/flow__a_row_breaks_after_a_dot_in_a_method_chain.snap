@@ -1,0 +1,8 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(14))"
+---
+ 0   │items.iter().             │items.iter().│
+ 0 ↳ │filter(keep).             │filter(keep).│
+ 0 ↳ │collect()                 │collect()│
+ 1   │                          ││

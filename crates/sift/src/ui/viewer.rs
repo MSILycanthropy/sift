@@ -1220,7 +1220,6 @@ impl Viewer {
                 width: usize::from(pane),
                 tab_width: self.presentation.tab_width,
                 wrap: self.wraps(),
-                word_wrap: self.origins.is_some(),
                 scroll: self.left,
             },
             metric: &Cells,

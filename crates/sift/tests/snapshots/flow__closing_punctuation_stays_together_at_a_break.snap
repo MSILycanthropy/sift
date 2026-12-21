@@ -1,0 +1,7 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(20))"
+---
+ 0   │outer(inner(value));      │outer(inner(value));│
+ 0 ↳ │more                      │more│
+ 1   │                          ││

@@ -1,17 +1,17 @@
 ---
-source: tests/ui.rs
+source: crates/sift/tests/ui.rs
 expression: "rendered(34, 8, true)"
 ---
-1 fn total(cart:│1 fn total(cart: 
+1 fn total      │1 fn total       
 .................::::::::::::::::.
-   &Cart) -> u32│   &Cart) -> u32 
+  (cart: &Cart) │  (cart: &Cart)  
 .................::::::::::::::::.
-   {            │   {             
+  -> u32 {      │  -> u32 {       
 .................::::::::::::::::.
 2     let total │2     let total  
 ----------------.++++++++++++++++.
-  = 1;          │  = 42;          
-----=-----------.++++##++++++++++.
+      = 1;      │      = 42;      
+--------=-------.++++++++##++++++.
 3     dead();   │                 
 ----------------.                .
 4     total     │3     total      

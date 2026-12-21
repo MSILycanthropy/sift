@@ -1,0 +1,8 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(24))"
+---
+ 0   │        let total =       │        let total = │
+ 0 ↳ │        alpha + beta +    │        alpha + beta + │
+ 0 ↳ │        gamma;            │        gamma;│
+ 1   │                          ││

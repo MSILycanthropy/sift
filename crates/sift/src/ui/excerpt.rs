@@ -131,7 +131,6 @@ impl Excerpt {
                 width: usize::from(self.pane(width)),
                 tab_width: self.presentation.tab_width,
                 wrap: self.presentation.wrap,
-                word_wrap: false,
                 scroll: 0,
             },
             metric: &Cells,

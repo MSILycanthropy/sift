@@ -28,13 +28,12 @@ pub struct Viewport {
     pub width: usize,
     pub tab_width: usize,
     pub wrap: bool,
-    pub word_wrap: bool,
     pub scroll: usize,
 }
 
 impl Default for Viewport {
     fn default() -> Self {
-        Self { width: 80, tab_width: 4, wrap: false, word_wrap: false, scroll: 0 }
+        Self { width: 80, tab_width: 4, wrap: false, scroll: 0 }
     }
 }
 
@@ -147,9 +146,10 @@ impl<M: Metric> Painter<'_, M> {
         let layout = LineLayout::new(source.line(line), self.viewport.tab_width, self.metric);
 
         let windows = if self.viewport.wrap {
-            layout.wrap(self.viewport.width, self.viewport.word_wrap)
+            layout.wrap(self.viewport.width)
         } else {
-            iter::once(self.viewport.scroll..self.viewport.scroll + self.viewport.width).collect()
+            let columns = self.viewport.scroll..self.viewport.scroll + self.viewport.width;
+            iter::once(Window { indent: 0, columns }).collect()
         };
 
         let highlights = syntax.line(line);
@@ -157,10 +157,17 @@ impl<M: Metric> Painter<'_, M> {
     }
 }
 
+/// A stretch of a line's columns shown on one row, after `indent` blank cells.
+struct Window {
+    indent: usize,
+    columns: Range<usize>,
+}
+
 /// A line measured out into columns, with tabs already resolved to spaces.
 struct LineLayout {
     expanded: String,
     clusters: Vec<Cluster>,
+    indent: usize,
     width: usize,
 }
 
@@ -170,6 +177,40 @@ struct Cluster {
     expanded: Range<usize>,
     column: usize,
     advance: usize,
+    class: Class,
+}
+
+/// What a grapheme allows of a row break beside it, as editors wrap code: after
+/// spaces and closing punctuation, before opening brackets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Class {
+    Space,
+    BreakAfter,
+    BreakBefore,
+    #[default]
+    Other,
+}
+
+impl Class {
+    fn of(grapheme: &str) -> Self {
+        if grapheme.chars().all(char::is_whitespace) {
+            return Self::Space;
+        }
+        match grapheme {
+            "}" | ")" | "]" | "?" | "|" | "/" | "&" | "." | "," | ";" | "\u{2019}" | "\u{201d}" => {
+                Self::BreakAfter
+            }
+            "(" | "[" | "{" | "\u{2018}" | "\u{201c}" => Self::BreakBefore,
+            _ => Self::Other,
+        }
+    }
+
+    fn allows_break_between(previous: Self, next: Self) -> bool {
+        let after = |class| matches!(class, Self::Space | Self::BreakAfter);
+        next != Self::Space
+            && ((after(previous) && !after(next))
+                || (previous != Self::BreakBefore && next == Self::BreakBefore))
+    }
 }
 
 impl LineLayout {
@@ -181,7 +222,14 @@ impl LineLayout {
         let mut push = |text: &str, byte: usize, column: usize, advance: usize| {
             let start = expanded.len();
             expanded.push_str(text);
-            clusters.push(Cluster { byte, expanded: start..expanded.len(), column, advance });
+            let class = Class::of(text);
+            clusters.push(Cluster {
+                byte,
+                expanded: start..expanded.len(),
+                column,
+                advance,
+                class,
+            });
         };
 
         for (byte, grapheme) in line.grapheme_indices(true) {
@@ -198,36 +246,60 @@ impl LineLayout {
             column += advance;
         }
 
-        Self { expanded, clusters, width: column }
+        let indent = clusters
+            .iter()
+            .find(|cluster| cluster.class != Class::Space)
+            .map_or(column, |cluster| cluster.column);
+
+        Self { expanded, clusters, indent, width: column }
     }
 
-    fn wrap(&self, width: usize, words: bool) -> Vec<Range<usize>> {
+    fn wrap(&self, width: usize) -> Vec<Window> {
         if width == 0 || self.clusters.is_empty() {
-            return iter::once(0..0).collect();
+            return iter::once(Window { indent: 0, columns: 0..0 }).collect();
         }
 
+        let hanging = if self.indent <= width / 2 { self.indent } else { 0 };
         let mut windows = Vec::new();
+        let mut indent = 0;
         let mut start = 0;
-        let mut gap = None;
-        for cluster in &self.clusters {
-            if cluster.column + cluster.advance > start + width {
-                let end = gap.filter(|&gap| gap > start).unwrap_or(cluster.column);
-                windows.push(start..end);
+        let mut opening = None;
+        let mut index = 0;
+        while let Some(cluster) = self.clusters.get(index) {
+            let previous = index.checked_sub(1).map_or(Class::Space, |at| self.clusters[at].class);
+            if cluster.column > start.max(self.indent)
+                && Class::allows_break_between(previous, cluster.class)
+            {
+                opening = Some(cluster.column);
+            }
+
+            let room = width - indent;
+            let overflows = cluster.column + cluster.advance > start + room;
+            if overflows && cluster.class != Class::Space && cluster.column > start {
+                let end = opening.unwrap_or(cluster.column);
+                windows.push(Window { indent, columns: start..end.min(start + room) });
+                indent = hanging;
                 start = end;
-                gap = None;
+                opening = None;
+                index = self.clusters.partition_point(|cluster| cluster.column < end);
+                continue;
             }
-            if words && self.expanded[cluster.expanded.clone()].chars().all(char::is_whitespace) {
-                gap = Some(cluster.column + cluster.advance);
-            }
+            index += 1;
         }
-        windows.push(start..self.width.max(start));
+        let room = width - indent;
+        windows.push(Window { indent, columns: start..self.width.clamp(start, start + room) });
         windows
     }
 
-    fn paint(&self, columns: Range<usize>, emphasis: &[Span], highlights: &[Highlight]) -> Painted {
+    fn paint(&self, window: Window, emphasis: &[Span], highlights: &[Highlight]) -> Painted {
+        let Window { indent, columns } = window;
         let mut runs: Vec<Run> = Vec::new();
-        let mut width = 0;
+        let mut width = indent;
         let mut highlight = 0;
+
+        if indent > 0 {
+            runs.push(Run { text: " ".repeat(indent), ..Run::default() });
+        }
 
         for cluster in &self.clusters {
             while highlight < highlights.len() && highlights[highlight].span.end <= cluster.byte {

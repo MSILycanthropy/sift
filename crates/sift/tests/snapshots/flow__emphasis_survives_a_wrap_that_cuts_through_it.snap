@@ -2,6 +2,7 @@
 source: crates/sift/tests/flow.rs
 expression: "screen(old, new, wrapped(26))"
 ---
- 0   │let message = format!("⟦hel⟧│let message = format!("⟦goo⟧│
- 0 ↳ │⟦lo there⟧ {name}");      │⟦dbye for now⟧ {name}");│
+ 0   │let greeting =            │let greeting = │
+ 0 ↳ │⟦hello_there_to_everyone_li⟧│⟦goodbye_now_to_everyone_li⟧│
+ 0 ↳ │⟦stening⟧;                │⟦stening⟧;│
  1   │                          ││

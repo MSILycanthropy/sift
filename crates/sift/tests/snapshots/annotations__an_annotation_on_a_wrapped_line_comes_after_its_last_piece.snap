@@ -1,12 +1,12 @@
 ---
-source: tests/annotations.rs
+source: crates/sift/tests/annotations.rs
 expression: shown.text()
 ---
-1 fn total(cart:│1 fn total(cart: 
+1 fn total      │1 fn total       
 .................::::::::::::::::.
-   &Cart) -> u32│   &Cart) -> u32 
+  (cart: &Cart) │  (cart: &Cart)  
 .................::::::::::::::::.
-   {            │   {             
+  -> u32 {      │  -> u32 {       
 .................::::::::::::::::.
                 │  ▾ alice        
 ...................              .
@@ -14,8 +14,8 @@ expression: shown.text()
 ...................              .
 2     let total │2     let total  
 ----------------.++++++++++++++++.
-  = 1;          │  = 42;          
-----=-----------.++++##++++++++++.
+      = 1;      │      = 42;      
+--------=-------.++++++++##++++++.
 3     dead();   │                 
 ----------------.                .
 4     total     │3     total      

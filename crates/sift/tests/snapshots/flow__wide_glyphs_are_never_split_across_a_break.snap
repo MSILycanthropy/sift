@@ -1,7 +1,7 @@
 ---
-source: tests/flow.rs
+source: crates/sift/tests/flow.rs
 expression: "screen(old, new, wrapped(20))"
 ---
- 0   │label = "日本語のテ            │label = "日本語のテ│
- 0 ↳ │キスト"                      │キスト⟦!⟧"│
+ 0   │"日本語のテキストを                │"日本語のテキストを│
+ 0 ↳ │長く書いた"                    │長く書いた⟦!⟧"│
  1   │                          ││

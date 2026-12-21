@@ -1,0 +1,12 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "highlighted(\"let s = \\\"one two three four five\\\";\\n\",\n\"let s = \\\"one two three four five six\\\";\\n\", wrapped(16))"
+---
+ 0   old #9d7cd8  "let" #c0caf5  " s " #89ddff  "=" #c0caf5  " " #9ece6a  "\"one two"
+ 0   new #9d7cd8  "let" #c0caf5  " s " #89ddff  "=" #c0caf5  " " #9ece6a  "\"one two"
+ 0 ↳ old #9ece6a  "three four "
+ 0 ↳ new #9ece6a  "three four five" #9ece6a⟦⟧" "
+ 0 ↳ old #9ece6a  "five\"" #89ddff  ";"
+ 0 ↳ new #9ece6a⟦⟧"six" #9ece6a  "\"" #89ddff  ";"
+ 1   old 
+ 1   new

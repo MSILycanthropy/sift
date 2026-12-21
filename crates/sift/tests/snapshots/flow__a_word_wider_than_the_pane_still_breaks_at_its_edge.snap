@@ -1,6 +1,6 @@
 ---
 source: crates/sift/tests/flow.rs
-expression: "highlighted(\"abcdefghijklmnop\\n\", \"abcdefghijklmnopq\\n\", viewport)"
+expression: "highlighted(\"abcdefghijklmnop\\n\", \"abcdefghijklmnopq\\n\", wrapped(8))"
 ---
  0   old #c0caf5⟦⟧"abcdefgh"
  0   new #c0caf5⟦⟧"abcdefgh"

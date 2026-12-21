@@ -1,0 +1,7 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(26))"
+---
+ 0   │very_long_function_name   │very_long_function_name│
+ 0 ↳ │(argument)                │(argument)│
+ 1   │                          ││

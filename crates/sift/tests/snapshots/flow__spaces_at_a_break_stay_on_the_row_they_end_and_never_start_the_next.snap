@@ -1,0 +1,7 @@
+---
+source: crates/sift/tests/flow.rs
+expression: "screen(line, line, wrapped(8))"
+---
+ 0   │one two                   │one two │
+ 0 ↳ │three                     │three│
+ 1   │                          ││
