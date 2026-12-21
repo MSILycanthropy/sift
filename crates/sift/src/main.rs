@@ -214,8 +214,10 @@ fn view(arguments: &Arguments) -> Result<()> {
             Message::Terminal(Event::Resize | Event::Paste(_)) => {}
             Message::Tick => {
                 pending.store(false, Ordering::Release);
-                if !reload(&mut screen, &subject, &mut shown).unwrap_or(false) {
-                    continue;
+                match reload(&mut screen, &subject, &mut shown) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(error) => screen.notice = Some(error.to_string()),
                 }
             }
         }
