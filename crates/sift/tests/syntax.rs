@@ -129,6 +129,21 @@ fn a_yml_file_is_highlighted_as_yaml() {
 }
 
 #[test]
+fn a_tf_file_is_highlighted_as_terraform() {
+    let painted = painted("variable \"name\" {\n  type = string\n}\n", "main.tf");
+
+    assert_ne!(color_of(&painted, "variable"), "#c0caf5");
+    assert_ne!(color_of(&painted, "string"), "#c0caf5");
+}
+
+#[test]
+fn a_tfvars_file_is_highlighted_as_terraform() {
+    let painted = painted("replicas = 3\n", "production.tfvars");
+
+    assert_ne!(color_of(&painted, "3"), "#c0caf5");
+}
+
+#[test]
 fn an_erb_template_paints_its_ruby_and_its_html() {
     let painted = painted("<p><%= user.name if admin? %></p>\n", "show.html.erb");
 

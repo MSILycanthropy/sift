@@ -44,6 +44,7 @@ lumis = { version = "0.19.7", default-features = false, features = [
     "lang-ruby",
     "lang-rust",
     "lang-scss",
+    "lang-terraform",
     "lang-toml",
     "lang-tsx",
     "lang-typescript",
