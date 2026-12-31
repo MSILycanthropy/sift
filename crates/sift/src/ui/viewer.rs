@@ -877,9 +877,7 @@ impl Viewer {
         Some(Boxed {
             at: self.annotation_at(annotation.anchor.spot),
             across,
-            divider: (!self.plain
-                && self.presentation.mode == Mode::SideBySide
-                && annotation.anchor.spot != Spot::File)
+            divider: (self.shown() == Mode::SideBySide && annotation.anchor.spot != Spot::File)
                 .then(|| self.area.x + self.margin() + self.pane()),
             marker,
             text,
@@ -894,7 +892,7 @@ impl Viewer {
     fn annotation_at(&self, spot: Spot) -> u16 {
         let margin = self.margin();
         let left = self.area.x;
-        match (self.plain, self.presentation.mode, spot) {
+        match (self.one_column(), self.presentation.mode, spot) {
             (true, _, _)
             | (false, Mode::SideBySide, Spot::File | Spot::Line { side: Side::Old, .. }) => {
                 left + margin
@@ -907,7 +905,7 @@ impl Viewer {
     }
 
     fn across(&self, spot: Spot) -> u16 {
-        match (self.plain, self.presentation.mode, spot) {
+        match (self.one_column(), self.presentation.mode, spot) {
             (false, Mode::SideBySide, Spot::File) => self.area.width.saturating_sub(self.margin()),
             _ => self.pane(),
         }
@@ -1153,8 +1151,16 @@ impl Viewer {
         self.next_entry(index).unwrap_or(self.screen.len()).saturating_sub(1).max(index)
     }
 
+    fn one_column(&self) -> bool {
+        self.plain || self.one_sided()
+    }
+
+    fn one_sided(&self) -> bool {
+        self.diff.old.is_empty() != self.diff.new.is_empty()
+    }
+
     fn shown(&self) -> Mode {
-        if self.plain { Mode::Unified } else { self.presentation.mode }
+        if self.one_column() { Mode::Unified } else { self.presentation.mode }
     }
 
     fn rows(&self) -> &[Row] {
@@ -1183,7 +1189,7 @@ impl Viewer {
 
     fn pane(&self) -> u16 {
         let margin = self.margin();
-        match (self.plain, self.presentation.mode) {
+        match (self.one_column(), self.presentation.mode) {
             (true, _) => self.area.width.saturating_sub(margin),
             (false, Mode::SideBySide) => self.area.width.saturating_sub(2 * margin + 1) / 2,
             (false, Mode::Unified) => self.area.width.saturating_sub(margin + self.gutter() + 1),
@@ -1449,10 +1455,11 @@ impl Widget for &mut Viewer {
             let side = chosen
                 .filter(|&side| cell(row, side).line.is_some())
                 .or_else(|| cursor.then(|| self.side_of(row)));
-            match (self.plain, self.presentation.mode) {
-                (true, _) => screen.plain_row(y, painted, row, side),
-                (false, Mode::SideBySide) => screen.split_row(y, painted, row, side),
-                (false, Mode::Unified) => screen.unified_row(y, painted, row, side),
+            match (self.plain, self.one_sided(), self.presentation.mode) {
+                (true, _, _) => screen.plain_row(y, painted, row, side),
+                (false, true, _) => screen.one_sided_row(y, painted, row, side),
+                (false, false, Mode::SideBySide) => screen.split_row(y, painted, row, side),
+                (false, false, Mode::Unified) => screen.unified_row(y, painted, row, side),
             }
         }
     }

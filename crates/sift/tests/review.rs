@@ -236,6 +236,41 @@ fn the_layout_chosen_in_one_file_survives_the_move_to_the_next() {
 }
 
 #[test]
+fn an_added_file_fills_the_width_in_side_by_side() {
+    let new = "fn new() {}\n\nfn newer() {}\n";
+
+    insta::assert_snapshot!(shown(vec![added("src/new.rs", new)], 90, 5, &[]));
+}
+
+#[test]
+fn a_deleted_file_fills_the_width_in_side_by_side() {
+    let old = "fn gone() {}\n\nfn going() {}\n";
+
+    insta::assert_snapshot!(shown(vec![deleted("src/gone.rs", old)], 90, 5, &[]));
+}
+
+#[test]
+fn an_added_file_is_drawn_the_same_in_either_layout() {
+    let changes = || vec![added("src/new.rs", "fn new() {}\n")];
+
+    assert_eq!(shown(changes(), 90, 4, &[Command::ToggleLayout]), shown(changes(), 90, 4, &[]));
+}
+
+#[test]
+fn the_layout_chosen_in_an_added_file_is_the_one_the_next_file_opens_in() {
+    let changes = || {
+        vec![
+            added("a/new.rs", "fn new() {}\n"),
+            modified("b/total.rs", "let total = 1;\n", "let total = 42;\n"),
+        ]
+    };
+    let switched = shown(changes(), 90, 8, &[Command::ToggleLayout, Command::NextFile]);
+    let unified = shown(changes(), 90, 8, &[Command::NextFile, Command::ToggleLayout]);
+
+    assert_eq!(switched, unified);
+}
+
+#[test]
 fn clicking_a_file_in_the_list_selects_it() {
     let clicked = moused(fixtures(), 90, 8, &[click(6, 3)]);
 

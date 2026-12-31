@@ -201,6 +201,30 @@ impl Rows<'_> {
         self.text(at + self.marker, y, side, wash);
     }
 
+    pub(super) fn one_sided_row(
+        &mut self,
+        y: u16,
+        painted: &ScreenRow,
+        row: &Row,
+        cursor: Option<Side>,
+    ) {
+        let mut wash = self.unified_wash(row.kind);
+        if cursor.is_some() {
+            wash = self.under_cursor(wash);
+        }
+        let (old_number, new_number) = self.numbers(painted, row);
+        let (number, change, side) = if row.old.line.is_some() {
+            (old_number, Side::Old, &painted.old)
+        } else {
+            (new_number, Side::New, &painted.new)
+        };
+
+        self.number(self.left, y, number, wash.tint, cursor.is_some());
+        let at = self.left + self.gutter + 1;
+        self.indicator(at, y, Some(change), wash.tint, painted.continuation);
+        self.text(at + self.marker, y, side, wash);
+    }
+
     pub(super) fn plain_row(
         &mut self,
         y: u16,
